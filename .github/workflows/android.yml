@@ -40,10 +40,15 @@ jobs:
       - name: Resolve newest engine version
         id: engine
         run: |
-          V=$(curl -fsSL https://repo1.maven.org/maven2/io/github/junkfood02/youtubedl-android/library/maven-metadata.xml \
-              | sed -n 's:.*<release>\(.*\)</release>.*:\1:p' | head -1)
-          echo "version=${V:-0.18.1}" >> "$GITHUB_OUTPUT"
-          echo "youtubedl-android version: ${V:-0.18.1 (fallback)}"
+          V=""
+          META=$(curl -fsSL --retry 3 https://repo1.maven.org/maven2/io/github/junkfood02/youtubedl-android/library/maven-metadata.xml || true)
+          V=$(printf '%s' "$META" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p' | head -1 || true)
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then V="0.18.1"; echo "Could not resolve latest version, using fallback $V"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "youtubedl-android version: $V"
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew && ls -l gradlew gradle/wrapper
 
       - name: Optional release signing key
         env:
