@@ -72,8 +72,8 @@ jobs:
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest -PytdlVersion=${{ steps.engine.outputs.version }} --stacktrace 2>&1 | tee build-tests.log
 
-      - name: Build release APKs (one per CPU + universal)
-        run: ./gradlew :app:assembleRelease -PytdlVersion=${{ steps.engine.outputs.version }} -PuniversalApk --stacktrace 2>&1 | tee build-release.log
+      - name: Build release APKs (one per CPU)
+        run: ./gradlew :app:assembleRelease -PytdlVersion=${{ steps.engine.outputs.version }} --stacktrace 2>&1 | tee build-release.log
 
       # On failure: print just the compiler errors (easy to copy) and keep the full logs as a downloadable artifact
       - name: Show errors
@@ -99,6 +99,13 @@ jobs:
           cd dist
           for f in app-*.apk; do mv "$f" "NovaStream-${f#app-}"; done
           ls -lh
+
+      - name: Size report (what is inside each APK)
+        run: |
+          for f in dist/*.apk; do
+            echo "=== $f  $(du -h "$f" | cut -f1)"
+            unzip -lv "$f" | sort -k3 -n -r | head -8
+          done
 
       - uses: actions/upload-artifact@v4
         with:
