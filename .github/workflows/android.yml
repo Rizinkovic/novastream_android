@@ -70,10 +70,27 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then echo "NOVA_VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"; fi
 
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest -PytdlVersion=${{ steps.engine.outputs.version }} --stacktrace
+        run: ./gradlew :app:testDebugUnitTest -PytdlVersion=${{ steps.engine.outputs.version }} --stacktrace 2>&1 | tee build-tests.log
 
       - name: Build release APKs (one per CPU + universal)
-        run: ./gradlew :app:assembleRelease -PytdlVersion=${{ steps.engine.outputs.version }} -PuniversalApk --stacktrace
+        run: ./gradlew :app:assembleRelease -PytdlVersion=${{ steps.engine.outputs.version }} -PuniversalApk --stacktrace 2>&1 | tee build-release.log
+
+      # On failure: print just the compiler errors (easy to copy) and keep the full logs as a downloadable artifact
+      - name: Show errors
+        if: failure()
+        run: |
+          for f in build-tests.log build-release.log; do
+            [ -f "$f" ] || continue
+            echo "=============== $f ==============="
+            grep -E "^e: |What went wrong|Execution failed|Could not |error:" -A4 "$f" | head -150
+          done
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: build-*.log
 
       - name: Collect APKs
         run: |
