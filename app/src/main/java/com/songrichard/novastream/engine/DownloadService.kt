@@ -17,7 +17,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /**
@@ -51,7 +50,7 @@ class DownloadService : Service() {
 
         if (renderJob == null) {
             renderJob = scope.launch {
-                app.manager.items.conflate().collect { list ->
+                app.manager.items.collect { list ->   // StateFlow is already conflated
                     render(list)
                     delay(600)                    // notification rate limit friendly
                 }
