@@ -49,8 +49,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 can break the embedded Python engine (reflection / zip extraction); opt in with -Pminify once verified
+            isMinifyEnabled = project.hasProperty("minify")
+            isShrinkResources = project.hasProperty("minify")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (hasKeystore) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }

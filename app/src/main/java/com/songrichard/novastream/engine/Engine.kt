@@ -42,11 +42,24 @@ class Engine(
     val cookiesFile: File get() = File(app.filesDir, "cookies.txt")
     fun cookiesPathOrNull(): String? = cookiesFile.takeIf { it.isFile && it.length() > 0 }?.absolutePath
 
+    @Volatile private var starting = false
+
+    /** Safe to call again (the "Retry" button does): re-initialises if the engine is not ready. */
+    @Synchronized
     fun start() {
+        if (starting || _state.value is EngineState.Ready) return
+        starting = true
+        _state.value = EngineState.Loading
         scope.launch(Dispatchers.IO) {
             try {
-                YoutubeDL.getInstance().init(app)
-                FFmpeg.getInstance().init(app)
+                try {
+                    initOnce()
+                } catch (first: Throwable) {
+                    // a half-extracted engine from a previous failed start is the usual culprit: wipe it and try once more
+                    runCatching { File(app.noBackupFilesDir, "youtubedl-android").deleteRecursively() }
+                    runCatching { File(app.filesDir, "youtubedl-android").deleteRecursively() }
+                    initOnce()
+                }
                 val version = YoutubeDL.getInstance().version(app) ?: "?"
                 val due = settings.value.autoUpdate &&
                     System.currentTimeMillis() - settings.value.lastUpdateCheck > UPDATE_EVERY_MS
@@ -54,12 +67,33 @@ class Engine(
                 if (due) _updating.value = true
                 settings.update { it.copy(engineVersion = version) }
                 _state.value = EngineState.Ready(version)
+                starting = false
                 if (due) runUpdate()
             } catch (t: Throwable) {
-                _state.value = EngineState.Failed(t.message ?: t.toString())
+                val msg = describe(t)
+                runCatching { File(app.filesDir, "engine_error.txt").writeText(msg) }
+                _state.value = EngineState.Failed(msg)
                 _updating.value = false
+                starting = false
             }
         }
+    }
+
+    private fun initOnce() {
+        YoutubeDL.getInstance().init(app)
+        FFmpeg.getInstance().init(app)
+    }
+
+    /** Class + message of the failure and its causes, so the real reason is visible in the app. */
+    private fun describe(t: Throwable): String = buildString {
+        var e: Throwable? = t
+        var n = 0
+        while (e != null && n < 4) {
+            if (n > 0) append("\n← ")
+            append(e.javaClass.simpleName).append(": ").append(e.message ?: "")
+            e = e.cause; n++
+        }
+        t.stackTrace.firstOrNull()?.let { append("\n@ ").append(it.toString()) }
     }
 
     /** Suspends until the engine is initialised (and, on the very first run, until the initial update settled). */

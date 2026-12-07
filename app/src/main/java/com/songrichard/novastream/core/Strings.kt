@@ -59,7 +59,7 @@ object S {
         "TikTok, Instagram, Facebook, X (Twitter), YouTube, Snapchat et plus de 1000 autres sites. Aucun compte requis.",
     )
     val engineLoading = T("Download engine is starting…", "Le moteur de téléchargement démarre…")
-    val engineError = T("Download engine failed to start. Restart the app.", "Le moteur n'a pas démarré. Relancez l'application.")
+    val engineError = T("The download engine failed to start.", "Le moteur de téléchargement n'a pas démarré.")
     val notifPermTitle = T("Show download progress?", "Afficher la progression ?")
     val notifPermBody = T(
         "Allow notifications to follow your downloads in the notification shade.",

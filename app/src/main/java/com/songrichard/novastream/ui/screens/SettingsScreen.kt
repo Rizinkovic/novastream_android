@@ -82,6 +82,15 @@ fun SettingsScreen(vm: MainViewModel, s: Settings, updating: Boolean, onReadForm
             modifier = Modifier.statusBarsPadding().padding(horizontal = 22.dp, vertical = 14.dp),
         )
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp)) {
+            // ── language (first, impossible to miss) ──
+            item { SectionTitle("🌐 " + S.setLanguage.t().uppercase()) }
+            item {
+                NovaCard {
+                    Column(Modifier.padding(16.dp)) {
+                        Segmented(Lang.entries.map { it.native }, Lang.entries.indexOf(s.lang), { i -> vm.updateSettings { it.copy(lang = Lang.entries[i]) } })
+                    }
+                }
+            }
             // ── downloads ──
             item { SectionTitle(S.setDownload.t().uppercase()) }
             item {
@@ -128,9 +137,6 @@ fun SettingsScreen(vm: MainViewModel, s: Settings, updating: Boolean, onReadForm
                                 ) { if (on) Icon(Icons.Rounded.Check, null, tint = Color.White) }
                             }
                         }
-                        Divider()
-                        Text(S.setLanguage.t(), color = c.text, fontWeight = FontWeight.SemiBold)
-                        Segmented(Lang.entries.map { it.native }, Lang.entries.indexOf(s.lang), { i -> vm.updateSettings { it.copy(lang = Lang.entries[i]) } })
                     }
                 }
             }

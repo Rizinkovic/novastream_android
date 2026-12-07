@@ -84,6 +84,7 @@ import com.songrichard.novastream.ui.components.Segmented
 import com.songrichard.novastream.ui.components.ShimmerBar
 import com.songrichard.novastream.ui.components.SocialChip
 import com.songrichard.novastream.ui.components.SpeedWave
+import com.songrichard.novastream.ui.copyToClipboard
 import com.songrichard.novastream.ui.readClipboard
 import com.songrichard.novastream.ui.theme.Nova
 import com.songrichard.novastream.ui.theme.t
@@ -118,12 +119,24 @@ fun HomeScreen(
                             Text("NovaStream", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Black)
                             Text(S.tagline.t(), color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        val other = if (lang == Lang.Fr) Lang.En else Lang.Fr
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50)).background(c.card).border(1.dp, c.stroke, RoundedCornerShape(50))
+                                .clickable { vm.updateSettings { it.copy(lang = other) } }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) { Text("🌐 " + other.tag.uppercase(), color = c.text, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
                     }
                 }
                 item {
                     when (engine) {
                         is EngineState.Loading -> Text(S.engineLoading.t(), color = c.muted, fontSize = 12.sp)
-                        is EngineState.Failed -> Text(S.engineError.t(), color = c.danger, fontSize = 12.sp)
+                        is EngineState.Failed -> Column {
+                            Text(S.engineError.t(), color = c.danger, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(engine.message.take(500), color = c.muted, fontSize = 11.sp)
+                            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MiniButton(S.actionRetry.t()) { vm.engine.start() }
+                                MiniButton(S.copy.t()) { copyToClipboard(ctx, "engine", engine.message) }
+                            }
+                        }
                         else -> Unit
                     }
                 }
@@ -330,5 +343,13 @@ private fun DownloadButton(enabled: Boolean, onClick: () -> Unit) {
                 Text(S.download.t(), color = if (enabled) Color.White else c.muted, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
         }
+    }
+}
+
+@Composable
+private fun MiniButton(label: String, onClick: () -> Unit) {
+    val c = Nova.c
+    Box(Modifier.clip(RoundedCornerShape(50)).background(c.accent).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp)) {
+        Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
     }
 }

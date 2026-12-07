@@ -12,3 +12,8 @@
 
 # our own enums are persisted by name
 -keepclassmembers enum com.songrichard.novastream.** { *; }
+
+-keep class org.apache.commons.** { *; }
+-keep class org.tukaani.** { *; }
+-keep class com.github.luben.** { *; }
+-keep class org.brotli.** { *; }
