@@ -91,7 +91,7 @@ fun statusText(i: DownloadItem, lang: Lang): String = when (i.status) {
     Status.Queued -> S.statusQueued.get(lang)
     Status.Waiting -> S.statusWaiting.get(lang)
     Status.Fetching -> S.statusFetching.get(lang)
-    Status.Downloading -> if (i.attempt > 0) S.retrying.get(lang) else S.statusDownloading.get(lang)
+    Status.Downloading -> S.statusDownloading.get(lang)
     Status.Processing -> S.statusProcessing.get(lang)
     Status.Saving -> S.statusSaving.get(lang)
     Status.Paused -> S.statusPaused.get(lang)
@@ -181,7 +181,7 @@ fun DownloadRow(item: DownloadItem, vm: MainViewModel, lang: Lang, modifier: Mod
                         Spacer(Modifier.width(4.dp))
                         Text(
                             listOfNotNull(
-                                item.platform.label, if (item.audio) "MP3" else "MP4",
+                                item.platform.label, if (item.audio) "🎵 MP3 ${item.kbps} kbps" else "🎬 " + (if (item.quality == "best") "MP4" else "MP4 ${item.quality}p"),
                                 Fmt.bytes(item.savedBytes).takeIf { item.savedBytes > 0 },
                             ).joinToString(" · "),
                             color = c.muted, fontSize = 12.sp,

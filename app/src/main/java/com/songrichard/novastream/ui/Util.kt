@@ -35,6 +35,10 @@ fun openFile(ctx: Context, f: SavedFile, lang: Lang) {
         Toast.makeText(ctx, S.fileMissing.get(lang), Toast.LENGTH_LONG).show()
         return
     }
+    if (f.mime.startsWith("video/") || f.mime.startsWith("audio/")) {
+        ctx.startActivity(com.songrichard.novastream.PlayerActivity.intent(ctx, f.uri, f.name.substringBeforeLast('.')).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return
+    }
     val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(f.uri), f.mime)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     try {

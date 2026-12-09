@@ -45,8 +45,8 @@ object Ladder {
         val out = mutableListOf<List<String>>()
         when (platform) {
             Platform.YouTube -> {
-                out += yt("android_vr")
-                out += yt("default,tv")
+                out += yt("android_vr;player_skip=webpage,configs")
+                out += yt("default,tv") + "--force-ipv4"
                 out += yt("web_embedded,mweb")
                 out += yt("ios,tv_simply")
                 if (cookies != null) out += cookies

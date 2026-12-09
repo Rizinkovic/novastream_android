@@ -59,7 +59,6 @@ import com.songrichard.novastream.ui.components.SectionTitle
 import com.songrichard.novastream.ui.components.Segmented
 import com.songrichard.novastream.ui.formatDateTime
 import com.songrichard.novastream.ui.openBatterySettings
-import com.songrichard.novastream.ui.openUrl
 import com.songrichard.novastream.ui.theme.Nova
 import com.songrichard.novastream.ui.theme.novaTarget
 import com.songrichard.novastream.ui.theme.t
@@ -208,7 +207,6 @@ fun SettingsScreen(vm: MainViewModel, s: Settings, updating: Boolean, onReadForm
                         if (s.hasConsent) Text(S.consentSignedBy.fmt(s.lang, s.consentName, formatDateTime(s.consentAt, s.lang)), color = c.muted, fontSize = 12.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PillButton(S.consentReread.t()) { onReadForm() }
-                            PillButton("GitHub") { openUrl(ctx, "https://github.com/yt-dlp/yt-dlp") }
                         }
                         Text("yt-dlp · FFmpeg · Python (youtubedl-android)", color = c.muted, fontSize = 11.sp)
                     }

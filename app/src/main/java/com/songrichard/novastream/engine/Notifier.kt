@@ -67,7 +67,7 @@ class Notifier(private val ctx: Context, private val settings: SettingsRepo) {
             com.songrichard.novastream.data.Status.Saving -> S.statusSaving.get(l)
             com.songrichard.novastream.data.Status.Waiting -> S.statusWaiting.get(l)
             com.songrichard.novastream.data.Status.Queued -> S.statusQueued.get(l)
-            else -> if (i.attempt > 0) S.retrying.get(l) else line1
+            else -> line1
         }
         val icon = if (i.audio) "🎵" else "🎬"
         val counter = if (i.count > 1) "  (${i.index}/${i.count})" else ""
@@ -156,7 +156,9 @@ class Notifier(private val ctx: Context, private val settings: SettingsRepo) {
     }
 
     private fun openFile(uri: String, mime: String): PendingIntent {
-        val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), mime)
+        val i = if (mime.startsWith("video/") || mime.startsWith("audio/"))
+            com.songrichard.novastream.PlayerActivity.intent(ctx, uri, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        else Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         return PendingIntent.getActivity(ctx, uri.hashCode(), i, FLAGS)
     }

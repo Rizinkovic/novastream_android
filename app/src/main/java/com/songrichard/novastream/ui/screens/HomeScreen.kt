@@ -179,7 +179,7 @@ fun HomeScreen(
                     }
                 }
             }
-            DownloadButton(enabled = ready, onClick = { vm.startDownload() })
+            DownloadButton(enabled = ready, audio = vm.audio, onClick = { vm.startDownload() })
         }
     }
 }
@@ -322,7 +322,7 @@ private fun ActiveCard(item: DownloadItem, vm: MainViewModel, lang: Lang) {
 
 /** Big sticky CTA with a breathing glow while a link is ready. */
 @Composable
-private fun DownloadButton(enabled: Boolean, onClick: () -> Unit) {
+private fun DownloadButton(enabled: Boolean, audio: Boolean, onClick: () -> Unit) {
     val c = Nova.c
     val pulse by rememberInfiniteTransition(label = "cta").animateFloat(
         1f, 1.025f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "ctaScale",
@@ -340,7 +340,7 @@ private fun DownloadButton(enabled: Boolean, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Download, null, tint = if (enabled) Color.White else c.muted)
                 Spacer(Modifier.width(8.dp))
-                Text(S.download.t(), color = if (enabled) Color.White else c.muted, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text((if (audio) S.downloadMp3 else S.downloadVideo).t(), color = if (enabled) Color.White else c.muted, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
         }
     }

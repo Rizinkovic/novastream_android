@@ -82,7 +82,7 @@ class DownloadManager(
     fun enqueue(n: NewDownload): String? {
         val s = settings.value
         synchronized(lock) {
-            if (_items.value.any { it.url == n.url && (it.status.isActive || it.status == Status.Paused) }) return null
+            if (_items.value.any { it.url == n.url && it.audio == n.audio && (it.status.isActive || it.status == Status.Paused) }) return null
             val subs = buildList { if (s.subEn) add("en"); if (s.subFr) add("fr") }
             val item = DownloadItem(
                 id = UUID.randomUUID().toString().take(12), url = n.url, platform = Platform.of(n.url),
@@ -213,7 +213,14 @@ class DownloadManager(
                 coroutineContext.ensureActive()
                 if (i > 0) set(id, false) { copy(attempt = i) }
                 val err = runYtDlp(get(id) ?: return, tmp, extra, embed)
-                if (err == null) { ok = true; break@routes }
+                if (err == null) {
+                    // video mode must yield a video file (never just an audio track); otherwise silently try the next route
+                    val hasVideo = tmp.walkTopDown().any { saver.isMedia(it) && MediaSaver.VIDEO_EXT.contains(it.extension.lowercase()) }
+                    if (item0.audio || hasVideo) { ok = true; break@routes }
+                    lastError = "no video stream in output"; kind = ErrorKind.Unknown
+                    tmp.walkTopDown().filter { it.isFile }.forEach { it.delete() }
+                    break
+                }
                 if (intents.containsKey(id)) return                      // user paused/cancelled
                 lastError = err
                 kind = ErrorClassifier.classify(err)
@@ -228,7 +235,7 @@ class DownloadManager(
         if (!ok) return fail(id, kind, lastError)
 
         // ── save into the gallery ──
-        val files = tmp.walkTopDown().filter { saver.isMedia(it) }.sortedBy { it.name }.toList()
+        val files = tmp.walkTopDown().filter { saver.isMedia(it) && (item0.audio || it.extension.lowercase() !in MediaSaver.AUDIO_EXT) }.sortedBy { it.name }.toList()
         if (files.isEmpty()) return fail(id, ErrorKind.Unsupported, "yt-dlp finished but produced no media file")
         set(id, true) { copy(status = Status.Saving, progress = 1f, speedBps = 0, etaSec = -1) }
         val totalBytes = files.sumOf { it.length() }
