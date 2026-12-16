@@ -171,6 +171,19 @@ class DownloadManager(
         }
     }
 
+    /** True when the file has an audio track (or when we cannot tell). */
+    private fun hasAudioTrack(f: File): Boolean = try {
+        val ex = android.media.MediaExtractor()
+        try {
+            ex.setDataSource(f.absolutePath)
+            (0 until ex.trackCount).any { ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+        } finally {
+            ex.release()
+        }
+    } catch (_: Exception) {
+        true
+    }
+
     private fun finish(id: String) {
         val intent = intents.remove(id)
         val cur = get(id)
@@ -206,16 +219,25 @@ class DownloadManager(
         var lastError = ""
         var kind = ErrorKind.Unknown
         var ok = false
+        var muxed = false      // second attempt asks for a single pre-merged file when the first came out silent
 
         routes@ for ((i, extra) in ladder.withIndex()) {
             var embed = item0.embed
             while (true) {
                 coroutineContext.ensureActive()
                 if (i > 0) set(id, false) { copy(attempt = i) }
-                val err = runYtDlp(get(id) ?: return, tmp, extra, embed)
+                val err = runYtDlp(get(id) ?: return, tmp, extra, embed, muxed)
                 if (err == null) {
                     // video mode must yield a video file (never just an audio track); otherwise silently try the next route
                     val hasVideo = tmp.walkTopDown().any { saver.isMedia(it) && MediaSaver.VIDEO_EXT.contains(it.extension.lowercase()) }
+                    if (!item0.audio && !item0.playlist && hasVideo && !muxed) {
+                        val vf = tmp.walkTopDown().firstOrNull { saver.isMedia(it) && MediaSaver.VIDEO_EXT.contains(it.extension.lowercase()) }
+                        if (vf != null && !hasAudioTrack(vf)) {          // silent result: redo it from a pre-muxed format
+                            muxed = true
+                            tmp.walkTopDown().filter { it.isFile }.forEach { it.delete() }
+                            continue
+                        }
+                    }
                     if (item0.audio || hasVideo) { ok = true; break@routes }
                     lastError = "no video stream in output"; kind = ErrorKind.Unknown
                     tmp.walkTopDown().filter { it.isFile }.forEach { it.delete() }
@@ -274,9 +296,9 @@ class DownloadManager(
     }
 
     /** Runs yt-dlp once with the given route. Returns null on success, otherwise the error text. */
-    private fun runYtDlp(item: DownloadItem, tmp: File, extra: List<String>, embed: Boolean): String? {
+    private fun runYtDlp(item: DownloadItem, tmp: File, extra: List<String>, embed: Boolean, muxed: Boolean): String? {
         val req = YoutubeDLRequest(item.url)
-        buildOptions(req, item, tmp, extra, embed)
+        buildOptions(req, item, tmp, extra, embed, muxed)
         val tracker = ProgressTracker()
         var lastEmit = 0L
         return try {
@@ -322,7 +344,7 @@ class DownloadManager(
         }
     }
 
-    private fun buildOptions(req: YoutubeDLRequest, item: DownloadItem, tmp: File, extra: List<String>, embed: Boolean) {
+    private fun buildOptions(req: YoutubeDLRequest, item: DownloadItem, tmp: File, extra: List<String>, embed: Boolean, muxed: Boolean) {
         // same switches as the desktop engine's base_args
         req.addOption("--newline")
         req.addOption("--no-colors")
@@ -334,9 +356,11 @@ class DownloadManager(
         req.addOption("--trim-filenames", "120")
         req.addOption("--retries", "10")
         req.addOption("--fragment-retries", "10")
-        req.addOption("--socket-timeout", "30")
+        req.addOption("--socket-timeout", "15")
+        req.addOption("--extractor-retries", "2")
+        req.addOption("--no-mtime")
         // big files: parallel fragments + chunked HTTP (avoids per-connection throttling), resumable .part files
-        req.addOption("--concurrent-fragments", "4")
+        req.addOption("--concurrent-fragments", "8")
         req.addOption("--http-chunk-size", "10M")
         req.addOption("--continue")
         val out = tmp.absolutePath
@@ -365,10 +389,14 @@ class DownloadManager(
                 req.addOption("--convert-thumbnails", "jpg")
             }
         } else {
-            val f = Quality.video(Quality.normalize(item.quality))
+            val f = if (muxed) Quality.videoMuxed(Quality.normalize(item.quality)) else Quality.video(Quality.normalize(item.quality))
             req.addOption("-f", f.format)
             f.sort?.let { req.addOption("-S", it) }
             req.addOption("--merge-output-format", "mp4")
+            // always AAC audio (Opus in MP4 plays silent in gallery apps/WhatsApp) and fast-start MP4 for sharing
+            req.addOption("--postprocessor-args", "Merger+ffmpeg:-c:v copy -c:a aac -b:a 160k -ar 44100 -movflags +faststart")
+            req.addOption("--postprocessor-args", "VideoRemuxer+ffmpeg:-c:v copy -c:a aac -b:a 160k -ar 44100 -movflags +faststart")
+            req.addOption("--remux-video", "mp4")
             if (embed) req.addOption("--embed-metadata")
         }
         var k = 0

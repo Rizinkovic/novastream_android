@@ -37,6 +37,9 @@ object S {
     val recent = T("Recent downloads", "Téléchargements récents")
     val viewAll = T("View all", "Tout voir")
     val download = T("Download", "Télécharger")
+    val setContact = T("Contact the developer", "Contacter le développeur")
+    val contactEmail = T("Email", "E-mail")
+    val contactWebsite = T("Website", "Site web")
     val downloadVideo = T("Download video", "Télécharger la vidéo")
     val downloadMp3 = T("Download MP3", "Télécharger en MP3")
     val playerSpeed = T("Speed", "Vitesse")
@@ -215,7 +218,7 @@ object S {
     )
     val version = T("Version", "Version")
     val engineVersion = T("Engine", "Moteur")
-    val consentSignedBy = T("Responsibility form signed by %s on %s", "Formulaire de responsabilité signé par %s le %s")
+    val consentSignedBy = T("Responsibility form accepted on %s", "Formulaire de responsabilité accepté le %s")
     val consentReread = T("Read the form again", "Relire le formulaire")
     val storageLocation = T(
         "Saved to Movies/NovaStream (video) and Music/NovaStream (MP3).",
@@ -225,8 +228,8 @@ object S {
     // ── consent / responsibility form ───────────────────────────────────────
     val consentTitle = T("Responsibility form", "Formulaire de responsabilité")
     val consentIntro = T(
-        "Before you start, please read and sign this form. NovaStream needs no account — your signature stays on this phone.",
-        "Avant de commencer, lisez et signez ce formulaire. NovaStream n'exige aucun compte — votre signature reste sur ce téléphone.",
+        "Before you start, please read and accept this form. NovaStream needs no account.",
+        "Avant de commencer, lisez et acceptez ce formulaire. NovaStream n'exige aucun compte.",
     )
     val consentP1 = T(
         "I will not use NovaStream to download illegal content.",
@@ -256,7 +259,7 @@ object S {
     val consentName = T("Full name", "Nom complet")
     val consentSignHere = T("Sign here with your finger", "Signez ici avec votre doigt")
     val consentClear = T("Clear", "Effacer")
-    val consentAccept = T("Sign and continue", "Signer et continuer")
+    val consentAccept = T("Accept and continue", "Accepter et continuer")
     val consentDecline = T("Decline and quit", "Refuser et quitter")
-    val consentNeeds = T("Tick the box, type your name and sign to continue.", "Cochez la case, saisissez votre nom et signez pour continuer.")
+    val consentNeeds = T("Tick the box to continue.", "Cochez la case pour continuer.")
 }

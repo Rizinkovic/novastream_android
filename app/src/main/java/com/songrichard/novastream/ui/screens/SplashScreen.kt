@@ -39,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.songrichard.novastream.core.Fmt
 import com.songrichard.novastream.core.S
 import com.songrichard.novastream.ui.components.NovaLogo
 import com.songrichard.novastream.ui.components.ShimmerBar
@@ -48,7 +47,7 @@ import com.songrichard.novastream.ui.theme.t
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-const val SPLASH_MS = 4000   // requested: 3–5 s loading bar
+const val SPLASH_MS = 2200   // quick launch; the engine loads in parallel
 
 @Composable
 fun SplashScreen(awaitEngine: suspend () -> Unit, onFinished: () -> Unit) {
@@ -94,7 +93,7 @@ fun SplashScreen(awaitEngine: suspend () -> Unit, onFinished: () -> Unit) {
             ShimmerBar(progress.value, active = true, height = 10.dp, modifier = Modifier.fillMaxWidth(0.72f))
             Spacer(Modifier.height(10.dp))
             Text(
-                if (waitingEngine) S.splashEngine.t() else "${S.splashLoading.t()}  ${Fmt.percent(progress.value)}",
+                if (waitingEngine) S.splashEngine.t() else S.splashLoading.t(),
                 color = c.muted, fontSize = 13.sp,
             )
             Spacer(Modifier.height(26.dp))

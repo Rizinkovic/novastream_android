@@ -1,5 +1,6 @@
 package com.songrichard.novastream.ui.components
 
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -46,17 +47,30 @@ import kotlin.random.Random
 /** The NovaStream logo (from the desktop icon): navy rounded square, blue border, blue play triangle. */
 @Composable
 fun NovaLogo(size: Dp, modifier: Modifier = Modifier) {
+    val c = Nova.c
     Canvas(modifier.size(size)) {
         val s = this.size.minDimension
-        val r = s * 0.22f
-        val blue = Color(0xFF3B8ED0)
-        drawRoundRect(Color(0xFF0D1B2A), cornerRadius = CornerRadius(r), size = Size(s, s))
-        val bw = s * 0.035f
-        drawRoundRect(blue, topLeft = Offset(bw / 2, bw / 2), size = Size(s - bw, s - bw), cornerRadius = CornerRadius(r), style = Stroke(bw))
-        val tri = Path().apply {
-            moveTo(s * 0.375f, s * 0.273f); lineTo(s * 0.77f, s * 0.5f); lineTo(s * 0.375f, s * 0.727f); close()
+        drawRoundRect(
+            Brush.linearGradient(listOf(c.accentDark, c.accent), start = Offset(0f, s), end = Offset(s, 0f)),
+            cornerRadius = CornerRadius(s * 0.24f), size = Size(s, s),
+        )
+        // glyph drawn in the 108-unit icon grid, zoomed so it fills the tile
+        fun x(v: Float) = (v - 22f) / 64f * s
+        fun y(v: Float) = (v - 22f) / 64f * s
+        val w = Color.White
+        val tri = Path().apply { moveTo(x(46f), y(38f)); lineTo(x(68f), y(50f)); lineTo(x(46f), y(62f)); close() }
+        drawPath(tri, w)
+        drawPath(tri, w, style = Stroke(5f / 64f * s, join = StrokeJoin.Round))
+        val tray = Path().apply {
+            moveTo(x(37f), y(70f)); lineTo(x(37f), y(75f)); quadraticTo(x(37f), y(80f), x(42f), y(80f))
+            lineTo(x(66f), y(80f)); quadraticTo(x(71f), y(80f), x(71f), y(75f)); lineTo(x(71f), y(70f))
         }
-        drawPath(tri, blue)
+        drawPath(tray, w, style = Stroke(4.5f / 64f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val star = Path().apply {
+            moveTo(x(73f), y(26f)); quadraticTo(x(74f), y(33f), x(81f), y(34f)); quadraticTo(x(74f), y(35f), x(73f), y(42f))
+            quadraticTo(x(72f), y(35f), x(65f), y(34f)); quadraticTo(x(72f), y(33f), x(73f), y(26f)); close()
+        }
+        drawPath(star, w)
     }
 }
 

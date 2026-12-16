@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 sealed interface EngineState {
@@ -98,10 +97,7 @@ class Engine(
 
     /** Suspends until the engine is initialised (and, on the very first run, until the initial update settled). */
     suspend fun awaitUsable(): EngineState {
-        val s = _state.first { it !is EngineState.Loading }
-        if (s is EngineState.Ready && settings.value.lastUpdateCheck == 0L && _updating.value) {
-            withTimeoutOrNull(FIRST_UPDATE_WAIT_MS) { _updating.first { !it } }
-        }
+        _state.first { it !is EngineState.Loading }   // the bundled yt-dlp is recent; updates run in the background
         return _state.value
     }
 
@@ -129,6 +125,5 @@ class Engine(
 
     private companion object {
         const val UPDATE_EVERY_MS = 12L * 60 * 60 * 1000
-        const val FIRST_UPDATE_WAIT_MS = 35_000L
     }
 }

@@ -25,6 +25,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Swap the launcher icon once the user leaves the app, so nothing flickers while they are using it. */
+    override fun onStop() {
+        super.onStop()
+        com.songrichard.novastream.ui.IconSwitcher.apply(this, NovaApp.instance.settings.value.palette)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

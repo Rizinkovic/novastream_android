@@ -23,6 +23,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -59,6 +63,8 @@ import com.songrichard.novastream.ui.components.SectionTitle
 import com.songrichard.novastream.ui.components.Segmented
 import com.songrichard.novastream.ui.formatDateTime
 import com.songrichard.novastream.ui.openBatterySettings
+import com.songrichard.novastream.ui.openEmail
+import com.songrichard.novastream.ui.openUrl
 import com.songrichard.novastream.ui.theme.Nova
 import com.songrichard.novastream.ui.theme.novaTarget
 import com.songrichard.novastream.ui.theme.t
@@ -196,6 +202,19 @@ fun SettingsScreen(vm: MainViewModel, s: Settings, updating: Boolean, onReadForm
                     }
                 }
             }
+            // ── contact ──
+            item { SectionTitle(S.setContact.t().uppercase()) }
+            item {
+                NovaCard {
+                    Column {
+                        ContactRow(Icons.Rounded.Email, S.contactEmail.t(), "rsongrichard@gmail.com") { openEmail(ctx, "rsongrichard@gmail.com") }
+                        Divider()
+                        ContactRow(Icons.Rounded.Language, S.contactWebsite.t(), "novastr.vercel.app") { openUrl(ctx, "https://novastr.vercel.app/") }
+                        Divider()
+                        ContactRow(Icons.AutoMirrored.Rounded.Send, "Telegram", "t.me/songtechnologies") { openUrl(ctx, "https://t.me/songtechnologies") }
+                    }
+                }
+            }
             // ── about ──
             item { SectionTitle(S.setAbout.t().uppercase()) }
             item {
@@ -204,7 +223,7 @@ fun SettingsScreen(vm: MainViewModel, s: Settings, updating: Boolean, onReadForm
                         Text("NovaStream  ·  ${S.version.t()} ${BuildConfig.VERSION_NAME}", color = c.text, fontWeight = FontWeight.Bold)
                         Text(S.byAuthor.t(), color = c.accent, fontWeight = FontWeight.Bold, letterSpacing = 3.sp, fontSize = 13.sp)
                         Text(S.aboutText.t(), color = c.muted, fontSize = 13.sp)
-                        if (s.hasConsent) Text(S.consentSignedBy.fmt(s.lang, s.consentName, formatDateTime(s.consentAt, s.lang)), color = c.muted, fontSize = 12.sp)
+                        if (s.hasConsent) Text(S.consentSignedBy.fmt(s.lang, formatDateTime(s.consentAt, s.lang)), color = c.muted, fontSize = 12.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PillButton(S.consentReread.t()) { onReadForm() }
                         }
@@ -213,6 +232,22 @@ fun SettingsScreen(vm: MainViewModel, s: Settings, updating: Boolean, onReadForm
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ContactRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, value: String, onClick: () -> Unit) {
+    val c = Nova.c
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(value, color = c.accent, fontSize = 13.sp)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = c.muted)
     }
 }
 

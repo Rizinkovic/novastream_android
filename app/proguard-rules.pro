@@ -17,3 +17,9 @@
 -keep class org.tukaani.** { *; }
 -keep class com.github.luben.** { *; }
 -keep class org.brotli.** { *; }
+
+# Media3 / Compose are covered by their consumer rules; keep our manifest components by name
+-keep class com.songrichard.novastream.Icon* { *; }
+-keep class com.songrichard.novastream.PlayerActivity { *; }
+-dontwarn org.slf4j.**
+-dontwarn javax.annotation.**

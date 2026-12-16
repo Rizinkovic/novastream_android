@@ -54,6 +54,8 @@ fun shareFile(ctx: Context, f: SavedFile, lang: Lang) {
         return
     }
     val send = Intent(Intent.ACTION_SEND).setType(f.mime).putExtra(Intent.EXTRA_STREAM, Uri.parse(f.uri))
+        .putExtra(Intent.EXTRA_TITLE, f.name)
+        .apply { clipData = ClipData.newRawUri(f.name, Uri.parse(f.uri)) }
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         ctx.startActivity(Intent.createChooser(send, S.actionShare.get(lang)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -67,6 +69,14 @@ fun openBatterySettings(ctx: Context) {
         else Intent(Settings.ACTION_SETTINGS)
         ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: Exception) {
+    }
+}
+
+fun openEmail(ctx: Context, to: String) {
+    try {
+        ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$to")).putExtra(Intent.EXTRA_SUBJECT, "NovaStream").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+        copyToClipboard(ctx, "email", to)
     }
 }
 

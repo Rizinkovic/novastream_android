@@ -23,8 +23,17 @@ object Quality {
      */
     fun video(q: String): FormatSpec {
         val h = q.toIntOrNull()
-        return if (h == null) FormatSpec("bv*+ba/b", "res,vcodec:h264,acodec:aac")
-        else FormatSpec("bv*+ba/b", "res:$h,vcodec:h264,acodec:aac")
+        // H.264 video + AAC audio first (plays with sound everywhere and WhatsApp/Facebook accept it); never video-only
+        val fmt = "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/bv*[vcodec^=avc1]+ba/b[vcodec^=avc1][acodec^=mp4a]/bv*+ba/b"
+        return if (h == null) FormatSpec(fmt, "res,vcodec:h264,acodec:aac")
+        else FormatSpec(fmt, "res:$h,vcodec:h264,acodec:aac")
+    }
+
+    /** Fallback when a merged file came out silent: one ready-made file that already holds picture + sound. */
+    fun videoMuxed(q: String): FormatSpec {
+        val h = q.toIntOrNull()
+        val fmt = "b[vcodec^=avc1][acodec!=none]/b[vcodec!=none][acodec!=none]/bv*+ba/b"
+        return FormatSpec(fmt, if (h == null) "res,vcodec:h264,acodec:aac" else "res:$h,vcodec:h264,acodec:aac")
     }
 
     fun audio(): FormatSpec = FormatSpec("ba/b", null)
