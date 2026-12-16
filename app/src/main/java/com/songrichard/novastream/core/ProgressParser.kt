@@ -14,7 +14,8 @@ const val PROGRESS_TEMPLATE: String =
 const val INFO_TEMPLATE: String =
     "before_dl:NSINFO\u001f%(extractor_key)s\u001f%(duration)s\u001f%(filesize,filesize_approx)s" +
         "\u001f%(requested_formats.1.format_id|)s\u001f%(thumbnail)s\u001f%(uploader,channel)s" +
-        "\u001f%(playlist_title|)s\u001f%(title)s"
+        "\u001f%(playlist_title|)s\u001f%(artist,creator|)s\u001f%(track|)s\u001f%(album|)s\u001f%(genre,categories.0|)s" +
+        "\u001f%(release_year|)s\u001f%(id)s\u001f%(title)s"
 
 sealed interface Parsed {
     data class Info(
@@ -26,6 +27,12 @@ sealed interface Parsed {
         val uploader: String,
         val playlistTitle: String,
         val title: String,
+        val artist: String = "",
+        val track: String = "",
+        val album: String = "",
+        val genre: String = "",
+        val year: String = "",
+        val videoId: String = "",
     ) : Parsed
 
     data class Prog(
@@ -73,7 +80,7 @@ object ProgressParser {
 
     private fun parseInfo(rest: String): Parsed? {
         val f = rest.split(SEP)
-        if (f.size < 8) return null
+        if (f.size < 14) return null
         return Parsed.Info(
             extractor = clean(f[0]),
             durationSec = num(f[1]),
@@ -83,7 +90,8 @@ object ProgressParser {
             uploader = clean(f[5]),
             playlistTitle = clean(f[6]),
             // the title is last; re-join in case it contained U+001F (never in practice)
-            title = clean(f.drop(7).joinToString(SEP.toString())),
+            artist = clean(f[7]), track = clean(f[8]), album = clean(f[9]), genre = clean(f[10]), year = clean(f[11]), videoId = clean(f[12]),
+            title = clean(f.drop(13).joinToString(SEP.toString())),
         )
     }
 }

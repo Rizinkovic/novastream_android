@@ -157,7 +157,10 @@ class Notifier(private val ctx: Context, private val settings: SettingsRepo) {
 
     private fun openFile(uri: String, mime: String): PendingIntent {
         val i = if (mime.startsWith("video/") || mime.startsWith("audio/"))
-            com.songrichard.novastream.PlayerActivity.intent(ctx, uri, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            com.songrichard.novastream.PlayerActivity.intent(
+                ctx, uri, "", mime.startsWith("audio/"),
+                com.songrichard.novastream.NovaApp.instance.manager.items.value.firstOrNull { it.files.any { x -> x.uri == uri } }?.id.orEmpty(),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         else Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         return PendingIntent.getActivity(ctx, uri.hashCode(), i, FLAGS)

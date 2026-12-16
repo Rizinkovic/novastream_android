@@ -36,7 +36,11 @@ fun openFile(ctx: Context, f: SavedFile, lang: Lang) {
         return
     }
     if (f.mime.startsWith("video/") || f.mime.startsWith("audio/")) {
-        ctx.startActivity(com.songrichard.novastream.PlayerActivity.intent(ctx, f.uri, f.name.substringBeforeLast('.')).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val owner = NovaApp.instance.manager.items.value.firstOrNull { it.files.any { x -> x.uri == f.uri } }
+        ctx.startActivity(
+            com.songrichard.novastream.PlayerActivity.intent(ctx, f.uri, f.name.substringBeforeLast('.'), f.mime.startsWith("audio/"), owner?.id.orEmpty())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
         return
     }
     val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(f.uri), f.mime)

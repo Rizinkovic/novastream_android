@@ -39,13 +39,13 @@ class CoreTest {
         assertEquals(10_000_000L, p.total)
         assertNull(p.index)
         assertNull(ProgressParser.parse("[download] garbage"))
-        val i = ProgressParser.parse("NSINFO\u001fTikTok\u001f15\u001f5000000\u001fNA\u001fhttps://x/y.jpg\u001fuser\u001f\u001fMy | piped title") as Parsed.Info
+        val i = ProgressParser.parse("NSINFO\u001fTikTok\u001f15\u001f5000000\u001fNA\u001fhttps://x/y.jpg\u001fuser\u001f\u001f\u001f\u001f\u001f\u001f\u001fabc\u001fMy | piped title") as Parsed.Info
         assertEquals("My | piped title", i.title)
         assertFalse(i.twoStreams)
     }
 
     @Test fun trackerMergesTwoStreamsMonotonically() {
-        val info = ProgressParser.parse("NSINFO\u001fYoutube\u001f200\u001f90000000\u001f251\u001fNA\u001fCh\u001f\u001fVideo") as Parsed.Info
+        val info = ProgressParser.parse("NSINFO\u001fYoutube\u001f200\u001f90000000\u001f251\u001fNA\u001fCh\u001f\u001f\u001f\u001f\u001f\u001f\u001fabc\u001fVideo") as Parsed.Info
         val t = ProgressTracker(); t.onInfo(info)
         val a = t.onProgress(Parsed.Prog("downloading", 0.5f, 40_000_000, 80_000_000, 1, 40, null, null))
         val b = t.onProgress(Parsed.Prog("finished", 1f, 80_000_000, 80_000_000, null, 0, null, null))

@@ -66,6 +66,7 @@ class DownloadManager(
     private val lock = Any()
     private val running = ConcurrentHashMap<String, Job>()
     private val intents = ConcurrentHashMap<String, UserStop>()
+    private val metaFutures = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<AudioInfo>>()
     private val noSpace = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var saveJob: Job? = null
 
@@ -136,6 +137,7 @@ class DownloadManager(
         if (running.containsKey(id)) cancel(id)
         if (deleteFiles) it.files.forEach { f -> saver.delete(f.uri) }
         wipeTemp(id)
+        scope.launch { File(app.filesDir, "meta").listFiles { f -> f.name.startsWith("$id.") }?.forEach { it.delete() } }
         _items.update { list -> list.filterNot { x -> x.id == id } }
         persistSoon()
     }
@@ -219,6 +221,7 @@ class DownloadManager(
         var lastError = ""
         var kind = ErrorKind.Unknown
         var ok = false
+        var rawAudio = false   // last resort for MP3: keep the original AAC (.m4a) if the conversion step keeps failing
         var muxed = false      // second attempt asks for a single pre-merged file when the first came out silent
 
         routes@ for ((i, extra) in ladder.withIndex()) {
@@ -226,7 +229,7 @@ class DownloadManager(
             while (true) {
                 coroutineContext.ensureActive()
                 if (i > 0) set(id, false) { copy(attempt = i) }
-                val err = runYtDlp(get(id) ?: return, tmp, extra, embed, muxed)
+                val err = runYtDlp(get(id) ?: return, tmp, extra, embed, muxed, rawAudio)
                 if (err == null) {
                     // video mode must yield a video file (never just an audio track); otherwise silently try the next route
                     val hasVideo = tmp.walkTopDown().any { saver.isMedia(it) && MediaSaver.VIDEO_EXT.contains(it.extension.lowercase()) }
@@ -249,12 +252,36 @@ class DownloadManager(
                 // like the desktop app: a playlist with some unavailable items still counts as success if we got files
                 if (item0.playlist && tmp.walkTopDown().any { saver.isMedia(it) }) { ok = true; break@routes }
                 if (kind == ErrorKind.Postprocess && embed) { embed = false; continue }   // retry same route without cover/tags
+                if (item0.audio && !rawAudio && (kind == ErrorKind.Postprocess || kind == ErrorKind.Unknown)) { rawAudio = true; embed = false; continue }
                 break
             }
             if (!kind.retryable) break
         }
         coroutineContext.ensureActive()
         if (!ok) return fail(id, kind, lastError)
+
+        // ── music tags (YouTube MP3) ──
+        var audioInfo: AudioInfo? = null
+        if (item0.audio && item0.platform == Platform.YouTube) {
+            audioInfo = try { metaFutures[id]?.get(12, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { null }
+            metaFutures.remove(id)
+            val mp3 = tmp.walkTopDown().firstOrNull { saver.isMedia(it) && it.extension.equals("mp3", true) }
+            if (audioInfo != null && mp3 != null) {
+                try {
+                    val nice = (AudioMeta.safeName(audioInfo.artist) + " - " + AudioMeta.safeName(audioInfo.title)).take(110)
+                    val tagged = File(tmp, "tagged.tmp")
+                    AudioMeta.writeId3(mp3, tagged, audioInfo)
+                    mp3.delete()
+                    tagged.renameTo(File(tmp, "$nice.mp3"))
+                    val md = AudioMeta.metaDir(app.filesDir)
+                    audioInfo.cover?.let { File(md, "$id.jpg").writeBytes(it) }
+                    if (audioInfo.lyrics.isNotBlank()) File(md, "$id.txt").writeText(audioInfo.lyrics)
+                    if (audioInfo.lrc.isNotBlank()) File(md, "$id.lrc").writeText(audioInfo.lrc)
+                } catch (_: Exception) {
+                    // tagging is cosmetic: keep the untagged MP3 rather than failing the download
+                }
+            }
+        }
 
         // ── save into the gallery ──
         val files = tmp.walkTopDown().filter { saver.isMedia(it) && (item0.audio || it.extension.lowercase() !in MediaSaver.AUDIO_EXT) }.sortedBy { it.name }.toList()
@@ -289,16 +316,17 @@ class DownloadManager(
         set(id, true) {
             copy(
                 status = Status.Done, progress = 1f, speedBps = 0, etaSec = 0, files = saved, attempt = 0,
-                title = title.ifBlank { name }, totalBytes = saved.sumOf { it.size }, downloadedBytes = saved.sumOf { it.size },
+                title = audioInfo?.title ?: title.ifBlank { name }, artist = audioInfo?.artist ?: artist,
+                album = audioInfo?.album ?: album, genre = audioInfo?.genre ?: genre, totalBytes = saved.sumOf { it.size }, downloadedBytes = saved.sumOf { it.size },
                 finishedAt = System.currentTimeMillis(), error = null, errorDetail = "",
             )
         }
     }
 
     /** Runs yt-dlp once with the given route. Returns null on success, otherwise the error text. */
-    private fun runYtDlp(item: DownloadItem, tmp: File, extra: List<String>, embed: Boolean, muxed: Boolean): String? {
+    private fun runYtDlp(item: DownloadItem, tmp: File, extra: List<String>, embed: Boolean, muxed: Boolean, rawAudio: Boolean): String? {
         val req = YoutubeDLRequest(item.url)
-        buildOptions(req, item, tmp, extra, embed, muxed)
+        buildOptions(req, item, tmp, extra, embed, muxed, rawAudio)
         val tracker = ProgressTracker()
         var lastEmit = 0L
         return try {
@@ -306,6 +334,10 @@ class DownloadManager(
                 when (val p = ProgressParser.parse(line)) {
                     is Parsed.Info -> {
                         tracker.onInfo(p)
+                        // YouTube music: fetch cover + lyrics in parallel with the audio download
+                        if (item.audio && item.platform == Platform.YouTube && !metaFutures.containsKey(item.id)) {
+                            metaFutures[item.id] = java.util.concurrent.CompletableFuture.supplyAsync { AudioMeta.fetch(p) }
+                        }
                         val need = (p.totalBytes ?: 0L)
                         if (need > 0 && usable(tmp) < need * 1.05) {
                             noSpace += item.id                                 // abort: we cannot even hold the download
@@ -344,7 +376,7 @@ class DownloadManager(
         }
     }
 
-    private fun buildOptions(req: YoutubeDLRequest, item: DownloadItem, tmp: File, extra: List<String>, embed: Boolean, muxed: Boolean) {
+    private fun buildOptions(req: YoutubeDLRequest, item: DownloadItem, tmp: File, extra: List<String>, embed: Boolean, muxed: Boolean, rawAudio: Boolean) {
         // same switches as the desktop engine's base_args
         req.addOption("--newline")
         req.addOption("--no-colors")
@@ -378,12 +410,16 @@ class DownloadManager(
             req.addOption("--convert-subs", "srt")
         }
         if (item.audio) {
-            val f = Quality.audio()
-            req.addOption("-f", f.format)
-            req.addOption("-x")
-            req.addOption("--audio-format", "mp3")
-            req.addOption("--audio-quality", "${Quality.normalizeKbps(item.kbps)}K")
-            if (embed) {
+            val yt = item.platform == Platform.YouTube
+            // AAC source (m4a) when available: converts to MP3 faster and never needs the webm/opus path
+            req.addOption("-f", if (yt || rawAudio) "ba[ext=m4a]/ba/b" else Quality.audio().format)
+            if (!rawAudio) {
+                req.addOption("-x")
+                req.addOption("--audio-format", "mp3")
+                req.addOption("--audio-quality", "${Quality.normalizeKbps(item.kbps)}K")
+            }
+            // YouTube: tags + cover + lyrics are written by AudioMeta (no extra ffmpeg passes, no thumbnail conversion)
+            if (embed && !yt && !rawAudio) {
                 req.addOption("--embed-metadata")
                 req.addOption("--embed-thumbnail")
                 req.addOption("--convert-thumbnails", "jpg")

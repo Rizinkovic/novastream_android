@@ -10,6 +10,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import com.songrichard.novastream.engine.AudioMeta
+import com.songrichard.novastream.ui.screens.AudioScreen
+import com.songrichard.novastream.ui.screens.AudioUi
+import java.io.File
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -36,6 +41,8 @@ class PlayerActivity : ComponentActivity() {
 
         val uri: Uri = intent.data ?: run { finish(); return }
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        val isAudio = intent.getBooleanExtra(EXTRA_AUDIO, false)
+        val itemId = intent.getStringExtra(EXTRA_ID).orEmpty()
 
         val exo = ExoPlayer.Builder(this).build().also { player = it }
         exo.setMediaItem(MediaItem.fromUri(uri))
@@ -55,9 +62,25 @@ class PlayerActivity : ComponentActivity() {
         setContent {
             val s by NovaApp.instance.settings.flow.collectAsStateWithLifecycle()
             NovaTheme(s) {
-                PlayerScreen(exo, title, s.lang, onBack = { finish() }, onRotate = { toggleRotation() })
+                if (isAudio) {
+                    val ui = remember(itemId) { loadAudioUi(itemId, title) }
+                    AudioScreen(exo, ui, onBack = { finish() })
+                } else {
+                    PlayerScreen(exo, title, s.lang, onBack = { finish() }, onRotate = { toggleRotation() })
+                }
             }
         }
+    }
+
+    private fun loadAudioUi(id: String, fallbackTitle: String): AudioUi {
+        val item = NovaApp.instance.manager.items.value.firstOrNull { it.id == id }
+        val md = AudioMeta.metaDir(filesDir)
+        fun txt(ext: String) = File(md, "$id.$ext").takeIf { id.isNotEmpty() && it.isFile }?.readText().orEmpty()
+        return AudioUi(
+            title = item?.title?.ifBlank { null } ?: fallbackTitle, artist = item?.artist?.ifBlank { null } ?: item?.uploader.orEmpty(),
+            genre = item?.genre.orEmpty(), cover = File(md, "$id.jpg").takeIf { id.isNotEmpty() && it.isFile },
+            lyrics = txt("txt"), lrc = txt("lrc"),
+        )
     }
 
     private fun toggleRotation() {
@@ -95,9 +118,12 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_TITLE = "title"
+        const val EXTRA_AUDIO = "audio"
+        const val EXTRA_ID = "id"
         private const val KEY_POS = "pos"
 
-        fun intent(ctx: android.content.Context, uri: String, title: String): Intent =
+        fun intent(ctx: android.content.Context, uri: String, title: String, audio: Boolean = false, id: String = ""): Intent =
             Intent(ctx, PlayerActivity::class.java).setData(Uri.parse(uri)).putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_AUDIO, audio).putExtra(EXTRA_ID, id)
     }
 }

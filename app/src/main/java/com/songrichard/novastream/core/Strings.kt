@@ -37,6 +37,8 @@ object S {
     val recent = T("Recent downloads", "Téléchargements récents")
     val viewAll = T("View all", "Tout voir")
     val download = T("Download", "Télécharger")
+    val nowPlaying = T("Now playing", "Lecture en cours")
+    val noLyrics = T("No lyrics found for this track", "Aucune parole trouvée pour ce titre")
     val setContact = T("Contact the developer", "Contacter le développeur")
     val contactEmail = T("Email", "E-mail")
     val contactWebsite = T("Website", "Site web")
