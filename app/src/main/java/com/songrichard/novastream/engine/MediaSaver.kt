@@ -29,7 +29,7 @@ class MediaSaver(private val ctx: Context) {
 
     fun isMedia(f: File): Boolean = f.isFile && !f.name.endsWith(".part") && ext(f) in SAVE_EXT
 
-    fun save(file: File, onBytes: (Long) -> Unit): SavedFile {
+    fun save(file: File, tags: AudioInfo? = null, onBytes: (Long) -> Unit): SavedFile {
         val ext = ext(file)
         val mime = MIME[ext] ?: "application/octet-stream"
         val kind = when {
@@ -37,11 +37,11 @@ class MediaSaver(private val ctx: Context) {
             ext in AUDIO_EXT -> Kind.Audio
             else -> Kind.Other
         }
-        return if (Build.VERSION.SDK_INT >= 29) saveScoped(file, mime, kind, onBytes) else saveLegacy(file, mime, kind, onBytes)
+        return if (Build.VERSION.SDK_INT >= 29) saveScoped(file, mime, kind, tags, onBytes) else saveLegacy(file, mime, kind, onBytes)
     }
 
     @RequiresApi(29)
-    private fun saveScoped(file: File, mime: String, kind: Kind, onBytes: (Long) -> Unit): SavedFile {
+    private fun saveScoped(file: File, mime: String, kind: Kind, tags: AudioInfo?, onBytes: (Long) -> Unit): SavedFile {
         val collection: Uri = when (kind) {
             Kind.Video -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             Kind.Audio -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -52,6 +52,19 @@ class MediaSaver(private val ctx: Context) {
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
             put(MediaStore.MediaColumns.RELATIVE_PATH, "${kind.dir}/$FOLDER")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
+            // Tell the media database directly too (not only through the tags inside the file), so every music app
+            // lists the right title / artist / album / genre even before or without a rescan.
+            if (kind == Kind.Audio && tags != null) {
+                put(MediaStore.Audio.AudioColumns.TITLE, tags.title)
+                put(MediaStore.Audio.AudioColumns.ARTIST, tags.artist)
+                put(MediaStore.Audio.AudioColumns.ALBUM, tags.album)
+                put(MediaStore.Audio.AudioColumns.IS_MUSIC, 1)
+                tags.year.take(4).toIntOrNull()?.let { put(MediaStore.Audio.AudioColumns.YEAR, it) }
+                if (Build.VERSION.SDK_INT >= 30) {
+                    put(MediaStore.Audio.AudioColumns.ALBUM_ARTIST, tags.artist)
+                    put(MediaStore.Audio.AudioColumns.GENRE, tags.genre)
+                }
+            }
         }
         val uri = resolver.insert(collection, values) ?: throw java.io.IOException("MediaStore insert failed")
         try {

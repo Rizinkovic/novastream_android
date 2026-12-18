@@ -108,7 +108,7 @@ fun DownloadsScreen(vm: MainViewModel, lang: Lang, items: List<DownloadItem>) {
         1 -> items.filter { it.status == Status.Done }
         2 -> items.filter { it.status.isFailure }
         else -> items
-    }
+    }.sortedByDescending { it.createdAt }      // day headers rely on this order: it also guarantees unique LazyColumn keys
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c.accent.copy(alpha = 0.22f), c.bg, c.bg)))) {
         Row(Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(S.navDownloads.t(), color = c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -160,7 +160,12 @@ fun DownloadRow(item: DownloadItem, vm: MainViewModel, lang: Lang, modifier: Mod
     val active = item.status.isActive
     val justDone = item.status == Status.Done && System.currentTimeMillis() - item.finishedAt < 5000
 
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).border(1.dp, c.stroke, RoundedCornerShape(18.dp))) {
+    val openable = item.status == Status.Done && item.primaryFile != null
+    // tap anywhere on a finished download to open it (video or music -> built-in player, anything else -> the system chooser)
+    Box(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).border(1.dp, c.stroke, RoundedCornerShape(18.dp))
+            .then(if (openable) Modifier.clickable { item.primaryFile?.let { openFile(ctx, it, lang) } } else Modifier),
+    ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Thumb(item)
             Spacer(Modifier.width(12.dp))
@@ -181,7 +186,7 @@ fun DownloadRow(item: DownloadItem, vm: MainViewModel, lang: Lang, modifier: Mod
                         Spacer(Modifier.width(4.dp))
                         Text(
                             listOfNotNull(
-                                item.platform.label, if (item.audio) "🎵 MP3 ${item.kbps} kbps" else "🎬 " + (if (item.quality == "best") "MP4" else "MP4 ${item.quality}p"),
+                                item.platform.label, if (item.audio) (if (item.audioFmt == "mp3") "🎵 MP3 ${item.kbps} kbps" else "🎵 M4A") else "🎬 " + (if (item.quality == "best") "MP4" else "MP4 ${item.quality}p"),
                                 Fmt.bytes(item.savedBytes).takeIf { item.savedBytes > 0 },
                             ).joinToString(" · "),
                             color = c.muted, fontSize = 12.sp,

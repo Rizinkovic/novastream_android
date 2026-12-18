@@ -27,6 +27,7 @@ data class Settings(
     val defaultQuality: String = Quality.DEFAULT_VIDEO,
     val defaultAudio: Boolean = false,
     val mp3Kbps: Int = Quality.DEFAULT_MP3,
+    val audioFormat: String = Quality.DEFAULT_AUDIO_FORMAT,
     val embedMeta: Boolean = true,
     val subEn: Boolean = false,
     val subFr: Boolean = false,
@@ -67,6 +68,7 @@ class SettingsRepo(ctx: Context) {
             defaultQuality = Quality.normalize(sp.getString("quality", d.defaultQuality)),
             defaultAudio = sp.getBoolean("audio", d.defaultAudio),
             mp3Kbps = Quality.normalizeKbps(sp.getInt("kbps", d.mp3Kbps)),
+            audioFormat = Quality.normalizeAudioFormat(sp.getString("afmt", d.audioFormat)),
             embedMeta = sp.getBoolean("embed", d.embedMeta),
             subEn = sp.getBoolean("sub_en", d.subEn),
             subFr = sp.getBoolean("sub_fr", d.subFr),
@@ -91,6 +93,7 @@ class SettingsRepo(ctx: Context) {
             .putString("quality", s.defaultQuality)
             .putBoolean("audio", s.defaultAudio)
             .putInt("kbps", s.mp3Kbps)
+            .putString("afmt", s.audioFormat)
             .putBoolean("embed", s.embedMeta)
             .putBoolean("sub_en", s.subEn)
             .putBoolean("sub_fr", s.subFr)

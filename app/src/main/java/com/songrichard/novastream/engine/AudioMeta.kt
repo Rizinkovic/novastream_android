@@ -55,20 +55,39 @@ object AudioMeta {
         return Triple(title.trim(), artist.ifBlank { "YouTube" }, feat.find(title)?.value.orEmpty())
     }
 
-    /** Runs on a background thread while the audio downloads. Never throws. */
-    fun fetch(i: Parsed.Info): AudioInfo {
-        val (title, artist, _) = derive(i)
-        val cover = runCatching { fetchCover(i) }.getOrNull()
-        val lyr = runCatching { fetchLyrics(artist, title, i.album, i.durationSec) }.getOrNull()
+    /**
+     * Text tags straight from what yt-dlp already told us (no network, instant). Works for every site:
+     * YouTube, TikTok, Instagram, Facebook, X ... and never leaves the artist empty ("Inconnu" in music players).
+     */
+    fun base(i: Parsed.Info, platformLabel: String): AudioInfo {
+        val yt = i.extractor.startsWith("Youtube", ignoreCase = true)
+        val title: String
+        val artist: String
+        if (yt) {
+            val (t, a, _) = derive(i)
+            title = t.ifBlank { i.title }
+            artist = a.takeIf { it.isNotBlank() && it != "YouTube" } ?: i.uploader.removeSuffix(" - Topic").trim().ifBlank { platformLabel }
+        } else {
+            // other sites: titles are captions, not "Artist - Song", so do not guess; the account name is the artist
+            title = i.track.ifBlank { i.title }.trim().ifBlank { "Audio" }
+            artist = i.artist.ifBlank { i.uploader }.removeSuffix(" - Topic").trim().ifBlank { platformLabel }
+        }
+        val year = i.year.ifBlank { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString() }
         return AudioInfo(
             title = title, artist = artist, album = i.album.ifBlank { title },
-            genre = i.genre.ifBlank { "Music" }, year = i.year,
-            cover = cover, lyrics = lyr?.first.orEmpty(), lrc = lyr?.second.orEmpty(),
+            genre = i.genre.ifBlank { "Music" }, year = year, cover = null, lyrics = "", lrc = "",
         )
     }
 
+    /** Cover only (a few hundred ms). Runs while the audio downloads. Never throws. */
+    fun fetchCover(i: Parsed.Info): ByteArray? = runCatching { coverFor(i) }.getOrNull()
+
+    /** Lyrics (LRCLIB). Slow / often unreachable, so it is NEVER waited for on the critical path. Never throws. */
+    fun fetchLyricsFor(i: Parsed.Info, artist: String, title: String): Pair<String, String>? =
+        runCatching { fetchLyrics(artist, title, i.album, i.durationSec) }.getOrNull()
+
     // ── cover ───────────────────────────────────────────────────────────────
-    private fun get(url: String, timeout: Int = 6000): ByteArray? {
+    private fun get(url: String, timeout: Int = 4000): ByteArray? {
         val c = (URL(url).openConnection() as HttpURLConnection)
         return try {
             c.connectTimeout = timeout; c.readTimeout = timeout
@@ -81,15 +100,18 @@ object AudioMeta {
         }
     }
 
-    private fun fetchCover(i: Parsed.Info): ByteArray? {
+    private fun coverFor(i: Parsed.Info): ByteArray? {
         val id = i.videoId
         val tries = buildList {
-            if (id.isNotBlank()) {
+            if (id.isNotBlank() && i.extractor.startsWith("Youtube", ignoreCase = true)) {
                 add("https://i.ytimg.com/vi/$id/maxresdefault.jpg" to false)
                 add("https://i.ytimg.com/vi/$id/sddefault.jpg" to true)
                 add("https://i.ytimg.com/vi/$id/hqdefault.jpg" to true)
             }
-            if (i.thumbnail.isNotBlank()) add(i.thumbnail.replace("/vi_webp/", "/vi/").replace(".webp", ".jpg") to true)
+            if (i.thumbnail.isNotBlank()) {
+                val yt = i.extractor.startsWith("Youtube", ignoreCase = true)
+                add(i.thumbnail.replace("/vi_webp/", "/vi/").replace(".webp", ".jpg") to yt)
+            }
         }
         for ((url, letterboxed) in tries) {
             val raw = get(url) ?: continue
@@ -115,12 +137,12 @@ object AudioMeta {
     private fun fetchLyrics(artist: String, title: String, album: String, dur: Long?): Pair<String, String>? {
         fun q(s: String) = URLEncoder.encode(s, "UTF-8")
         val d = dur?.takeIf { it > 0 }?.let { "&duration=$it" }.orEmpty()
-        get("https://lrclib.net/api/get?artist_name=${q(artist)}&track_name=${q(title)}$d", 7000)?.let { b ->
+        get("https://lrclib.net/api/get?artist_name=${q(artist)}&track_name=${q(title)}$d", 6000)?.let { b ->
             val o = JSONObject(String(b))
             val plain = o.optString("plainLyrics"); val synced = o.optString("syncedLyrics")
             if (plain.isNotBlank() || synced.isNotBlank()) return plain to synced
         }
-        val arr = get("https://lrclib.net/api/search?q=${q("$artist $title")}", 7000)?.let { JSONArray(String(it)) } ?: return null
+        val arr = get("https://lrclib.net/api/search?q=${q("$artist $title")}", 6000)?.let { JSONArray(String(it)) } ?: return null
         for (k in 0 until arr.length()) {
             val o = arr.getJSONObject(k)
             val od = o.optDouble("duration", -1.0)
@@ -131,52 +153,8 @@ object AudioMeta {
         return null
     }
 
-    // ── ID3v2.3 tag written in pure Kotlin (no ffmpeg pass needed) ──────────
-    fun writeId3(src: File, dst: File, a: AudioInfo) {
-        val frames = ByteArrayOutputStream()
-        fun u16(s: String): ByteArray = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + s.toByteArray(Charsets.UTF_16LE)
-        fun frame(id: String, data: ByteArray) {
-            frames.write(id.toByteArray(Charsets.ISO_8859_1))
-            frames.write(java.nio.ByteBuffer.allocate(4).putInt(data.size).array())
-            frames.write(byteArrayOf(0, 0)); frames.write(data)
-        }
-        fun text(id: String, s: String) { if (s.isNotBlank()) frame(id, byteArrayOf(1) + u16(s)) }
-        text("TIT2", a.title); text("TPE1", a.artist); text("TPE2", a.artist); text("TALB", a.album)
-        text("TCON", a.genre); text("TYER", a.year.take(4))
-        if (a.lyrics.isNotBlank() || a.lrc.isNotBlank()) {
-            val body = a.lyrics.ifBlank { a.lrc.lines().joinToString("\n") { it.replace(Regex("""^\[[^\]]*\]\s*"""), "") } }
-            frame("USLT", byteArrayOf(1) + "eng".toByteArray() + u16("") + byteArrayOf(0, 0) + u16(body.replace("\n", "\r\n")))
-        }
-        a.cover?.let { frame("APIC", byteArrayOf(0) + "image/jpeg".toByteArray() + byteArrayOf(0, 3, 0) + it) }
-        val body = frames.toByteArray()
-        val sz = body.size
-        val header = byteArrayOf(
-            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0,
-            ((sz shr 21) and 0x7F).toByte(), ((sz shr 14) and 0x7F).toByte(), ((sz shr 7) and 0x7F).toByte(), (sz and 0x7F).toByte(),
-        )
-        src.inputStream().buffered().use { input ->
-            val head = ByteArray(10)
-            val n = input.read(head)
-            var skip = 0L
-            if (n == 10 && head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte()) {
-                skip = ((head[6].toInt() and 0x7F) shl 21 or ((head[7].toInt() and 0x7F) shl 14) or
-                    ((head[8].toInt() and 0x7F) shl 7) or (head[9].toInt() and 0x7F)).toLong()
-                if (head[5].toInt() and 0x10 != 0) skip += 10
-                dst.outputStream().buffered().use { o ->
-                    o.write(header); o.write(body)
-                    var left = skip
-                    while (left > 0) { val r = input.skip(left); if (r <= 0) break; left -= r }
-                    input.copyTo(o)
-                }
-            } else {
-                dst.outputStream().buffered().use { o ->
-                    o.write(header); o.write(body)
-                    if (n > 0) o.write(head, 0, n)
-                    input.copyTo(o)
-                }
-            }
-        }
-    }
+    /** Bridge to [TagWriter] (pure Kotlin, unit-tested): MP3 -> ID3v2.3, M4A -> MP4 atoms. */
+    fun toTags(a: AudioInfo) = Tags(a.title, a.artist, a.album, a.genre, a.year, a.cover, a.lyrics.ifBlank { a.lrc.lines().joinToString("\n") { it.replace(Regex("""^\[[^\]]*\]\s*"""), "") } })
 
     /** Parses "[mm:ss.xx] text" lines → (ms, text). */
     fun parseLrc(lrc: String): List<Pair<Long, String>> {

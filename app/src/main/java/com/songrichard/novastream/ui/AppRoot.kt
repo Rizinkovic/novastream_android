@@ -58,6 +58,8 @@ import com.songrichard.novastream.MainViewModel
 import com.songrichard.novastream.core.Platform
 import com.songrichard.novastream.core.S
 import com.songrichard.novastream.data.Status
+import com.songrichard.novastream.PlayerActivity
+import com.songrichard.novastream.ui.components.MiniPlayer
 import com.songrichard.novastream.ui.screens.ConsentScreen
 import com.songrichard.novastream.ui.screens.DownloadsScreen
 import com.songrichard.novastream.ui.screens.HomeScreen
@@ -118,6 +120,7 @@ private fun MainShell(vm: MainViewModel, onOpenSocial: (Platform) -> Unit, onRea
     val items by vm.items.collectAsStateWithLifecycle()
     val engine by vm.engineState.collectAsStateWithLifecycle()
     val updating by vm.engineUpdating.collectAsStateWithLifecycle()
+    val now by vm.nowPlaying.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val snack = remember { SnackbarHostState() }
 
@@ -151,6 +154,12 @@ private fun MainShell(vm: MainViewModel, onOpenSocial: (Platform) -> Unit, onRea
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp)) { data ->
                 Snackbar(data, containerColor = c.cardHi, contentColor = c.text, shape = RoundedCornerShape(16.dp))
             }
+        }
+        now?.let { n ->
+            MiniPlayer(
+                n, onOpen = { ctx.startActivity(PlayerActivity.resumeIntent(ctx)) },
+                onToggle = { vm.togglePlayback() }, onClose = { vm.stopPlayback(ctx) },
+            )
         }
         BottomBar(tab, items.count { it.status.isActive }) { tab = it }
     }

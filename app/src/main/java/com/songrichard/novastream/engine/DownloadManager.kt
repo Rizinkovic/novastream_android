@@ -33,7 +33,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
@@ -46,6 +48,7 @@ data class NewDownload(
     val quality: String,
     val kbps: Int,
     val playlist: Boolean,
+    val audioFmt: String = "m4a",
 )
 
 /**
@@ -66,7 +69,12 @@ class DownloadManager(
     private val lock = Any()
     private val running = ConcurrentHashMap<String, Job>()
     private val intents = ConcurrentHashMap<String, UserStop>()
-    private val metaFutures = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<AudioInfo>>()
+    /** Cover / lyrics are fetched while the audio downloads, per track, and never block the critical path. */
+    private class Meta(val key: String, val info: Parsed.Info, val cover: java.util.concurrent.CompletableFuture<ByteArray?>, val lyrics: java.util.concurrent.CompletableFuture<Pair<String, String>?>)
+    private val metas = ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<Meta>>()
+    private val netPool = java.util.concurrent.Executors.newCachedThreadPool()
+    /** yt-dlp process id per job. Unique per attempt: re-using the item id made a quick pause->resume fail with "process id already exists". */
+    private val procIds = ConcurrentHashMap<String, String>()
     private val noSpace = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var saveJob: Job? = null
 
@@ -88,7 +96,7 @@ class DownloadManager(
             val item = DownloadItem(
                 id = UUID.randomUUID().toString().take(12), url = n.url, platform = Platform.of(n.url),
                 audio = n.audio, quality = n.quality, kbps = n.kbps, playlist = n.playlist,
-                embed = s.embedMeta, subs = subs, createdAt = System.currentTimeMillis(),
+                embed = s.embedMeta, subs = subs, createdAt = System.currentTimeMillis(), audioFmt = n.audioFmt,
             )
             _items.update { listOf(item) + it }
             persistSoon()
@@ -137,6 +145,7 @@ class DownloadManager(
         if (running.containsKey(id)) cancel(id)
         if (deleteFiles) it.files.forEach { f -> saver.delete(f.uri) }
         wipeTemp(id)
+        metas.remove(id)
         scope.launch { File(app.filesDir, "meta").listFiles { f -> f.name.startsWith("$id.") }?.forEach { it.delete() } }
         _items.update { list -> list.filterNot { x -> x.id == id } }
         persistSoon()
@@ -206,7 +215,10 @@ class DownloadManager(
     private suspend fun run(id: String) {
         val ready = engine.awaitUsable()
         if (ready !is EngineState.Ready) return fail(id, ErrorKind.Engine, (ready as? EngineState.Failed)?.message.orEmpty())
+        // a yt-dlp self-update replaces the engine files: never run a download in the middle of one
+        withTimeoutOrNull(25_000) { engine.updating.first { !it } }
         coroutineContext.ensureActive()
+        metas.remove(id)
 
         while (settings.value.wifiOnly && isMetered()) {
             set(id, false) { copy(status = Status.Waiting) }
@@ -260,27 +272,11 @@ class DownloadManager(
         coroutineContext.ensureActive()
         if (!ok) return fail(id, kind, lastError)
 
-        // ── music tags (YouTube MP3) ──
+        // ── music tags: title / artist / album / genre / year + square cover, for EVERY site, MP3 and M4A ──
         var audioInfo: AudioInfo? = null
-        if (item0.audio && item0.platform == Platform.YouTube) {
-            audioInfo = try { metaFutures[id]?.get(12, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { null }
-            metaFutures.remove(id)
-            val mp3 = tmp.walkTopDown().firstOrNull { saver.isMedia(it) && it.extension.equals("mp3", true) }
-            if (audioInfo != null && mp3 != null) {
-                try {
-                    val nice = (AudioMeta.safeName(audioInfo.artist) + " - " + AudioMeta.safeName(audioInfo.title)).take(110)
-                    val tagged = File(tmp, "tagged.tmp")
-                    AudioMeta.writeId3(mp3, tagged, audioInfo)
-                    mp3.delete()
-                    tagged.renameTo(File(tmp, "$nice.mp3"))
-                    val md = AudioMeta.metaDir(app.filesDir)
-                    audioInfo.cover?.let { File(md, "$id.jpg").writeBytes(it) }
-                    if (audioInfo.lyrics.isNotBlank()) File(md, "$id.txt").writeText(audioInfo.lyrics)
-                    if (audioInfo.lrc.isNotBlank()) File(md, "$id.lrc").writeText(audioInfo.lrc)
-                } catch (_: Exception) {
-                    // tagging is cosmetic: keep the untagged MP3 rather than failing the download
-                }
-            }
+        val tagged = HashMap<String, AudioInfo>()
+        if (item0.audio && item0.embed) {
+            audioInfo = tagAudioFiles(id, item0, tmp, tagged)
         }
 
         // ── save into the gallery ──
@@ -289,13 +285,14 @@ class DownloadManager(
         set(id, true) { copy(status = Status.Saving, progress = 1f, speedBps = 0, etaSec = -1) }
         val totalBytes = files.sumOf { it.length() }
         val saved = ArrayList<SavedFile>()
+        val tagsByFile: Map<String, AudioInfo> = tagged
         var lastTick = 0L
         var done = 0L
         try {
             for (f in files) {
                 coroutineContext.ensureActive()
                 val before = done
-                saved += saver.save(f) { copied ->
+                saved += saver.save(f, tagsByFile[f.name]) { copied ->
                     val now = System.currentTimeMillis()
                     if (now - lastTick >= 200) {
                         lastTick = now
@@ -323,20 +320,85 @@ class DownloadManager(
         }
     }
 
+    private val TAGGABLE = setOf("mp3", "m4a")
+
+    private fun alnum(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    /** Writes tags into every MP3/M4A of this job. Returns the tags of the first file (for the list UI) and file name -> tags (for MediaStore). */
+    private fun tagAudioFiles(id: String, item: DownloadItem, tmp: File, tagged: MutableMap<String, AudioInfo>): AudioInfo? {
+        val list = metas[id].orEmpty()
+        val files = tmp.walkTopDown().filter { saver.isMedia(it) && it.extension.lowercase() in TAGGABLE }.sortedBy { it.name }.toList()
+        var first: AudioInfo? = null
+        for (f in files) {
+            val meta: Meta? = if (list.size == 1) {
+                list[0]
+            } else {
+                val n = alnum(f.nameWithoutExtension)
+                list.firstOrNull { alnum(it.info.title).let { t -> t.length >= 6 && n.contains(t.take(24)) } }
+            }
+            if (meta == null) continue
+            val base = AudioMeta.base(meta.info, item.platform.label)
+            val cover = try { meta.cover.get(4, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { null }
+            val lyr = meta.lyrics.getNow(null)          // only if it is already there: never wait for lyrics
+            val info = base.copy(cover = cover, lyrics = lyr?.first.orEmpty(), lrc = lyr?.second.orEmpty())
+            try {
+                val ext = f.extension.lowercase()
+                val nice = (AudioMeta.safeName(info.artist) + " - " + AudioMeta.safeName(info.title)).take(110).trim().ifBlank { f.nameWithoutExtension }
+                val out = File(tmp, "tagged.tmp")
+                val ok = TagWriter.write(f, out, ext, AudioMeta.toTags(info)) && out.length() > 0
+                if (ok) {
+                    val target = File(tmp, (if (item.playlist) "%03d - ".format(files.indexOf(f) + 1) else "") + "$nice.$ext")
+                    if (out.renameTo(target)) {
+                        if (target.absolutePath != f.absolutePath) f.delete()
+                        tagged[target.name] = info
+                        if (first == null) first = info
+                    } else out.delete()
+                } else out.delete()
+            } catch (_: Exception) {
+                // tagging is cosmetic: keep the untagged file rather than failing the download
+            }
+            if (!item.playlist) {
+                val md = AudioMeta.metaDir(app.filesDir)
+                try { info.cover?.let { File(md, "$id.jpg").writeBytes(it) } } catch (_: Exception) { }
+                // lyrics arrive later than the tags: store them next to the track whenever they are ready
+                meta.lyrics.thenAccept { l ->
+                    if (l != null) try {
+                        if (l.first.isNotBlank()) File(md, "$id.txt").writeText(l.first)
+                        if (l.second.isNotBlank()) File(md, "$id.lrc").writeText(l.second)
+                    } catch (_: Exception) { }
+                }
+            }
+        }
+        return first
+    }
+
     /** Runs yt-dlp once with the given route. Returns null on success, otherwise the error text. */
     private fun runYtDlp(item: DownloadItem, tmp: File, extra: List<String>, embed: Boolean, muxed: Boolean, rawAudio: Boolean): String? {
         val req = YoutubeDLRequest(item.url)
         buildOptions(req, item, tmp, extra, embed, muxed, rawAudio)
         val tracker = ProgressTracker()
         var lastEmit = 0L
+        val pid = item.id + "-" + System.nanoTime()
+        procIds[item.id] = pid
+        if (intents.containsKey(item.id)) { procIds.remove(item.id, pid); return "stopped by user" }   // paused/cancelled while starting
         return try {
-            YoutubeDL.getInstance().execute(req, item.id) { _, _, line ->
+            YoutubeDL.getInstance().execute(req, pid) { _, _, line ->
                 when (val p = ProgressParser.parse(line)) {
                     is Parsed.Info -> {
                         tracker.onInfo(p)
-                        // YouTube music: fetch cover + lyrics in parallel with the audio download
-                        if (item.audio && item.platform == Platform.YouTube && !metaFutures.containsKey(item.id)) {
-                            metaFutures[item.id] = java.util.concurrent.CompletableFuture.supplyAsync { AudioMeta.fetch(p) }
+                        // audio: fetch cover (+ lyrics for YouTube) in parallel with the download, for every site
+                        if (item.audio && item.embed) {
+                            val key = p.videoId.ifBlank { p.title }
+                            val list = metas.getOrPut(item.id) { java.util.concurrent.CopyOnWriteArrayList() }
+                            if (list.none { it.key == key }) {
+                                val base = AudioMeta.base(p, item.platform.label)
+                                list += Meta(
+                                    key, p,
+                                    java.util.concurrent.CompletableFuture.supplyAsync({ AudioMeta.fetchCover(p) }, netPool),
+                                    if (item.platform == Platform.YouTube) java.util.concurrent.CompletableFuture.supplyAsync({ AudioMeta.fetchLyricsFor(p, base.artist, base.title) }, netPool)
+                                    else java.util.concurrent.CompletableFuture.completedFuture<Pair<String, String>?>(null),
+                                )
+                            }
                         }
                         val need = (p.totalBytes ?: 0L)
                         if (need > 0 && usable(tmp) < need * 1.05) {
@@ -373,6 +435,8 @@ class DownloadManager(
             null
         } catch (e: Exception) {
             if (noSpace.remove(item.id)) "No space left on device" else (e.message ?: e.toString())
+        } finally {
+            procIds.remove(item.id, pid)
         }
     }
 
@@ -404,26 +468,28 @@ class DownloadManager(
             req.addOption("--no-playlist")
             req.addOption("-o", "$out/%(title)s.%(ext)s")
         }
-        if (item.subs.isNotEmpty()) {
+        if (item.subs.isNotEmpty() && !item.audio) {
             req.addOption("--write-subs")
             req.addOption("--sub-langs", item.subs.joinToString(","))
             req.addOption("--convert-subs", "srt")
         }
         if (item.audio) {
             val yt = item.platform == Platform.YouTube
-            // AAC source (m4a) when available: converts to MP3 faster and never needs the webm/opus path
-            req.addOption("-f", if (yt || rawAudio) "ba[ext=m4a]/ba/b" else Quality.audio().format)
+            val mp3 = item.audioFmt == "mp3"
+            // AAC (m4a) source first: M4A mode keeps it untouched (no conversion at all) and MP3 mode converts it fastest
+            req.addOption("-f", if (rawAudio || yt || !mp3) "ba[ext=m4a]/ba[acodec^=mp4a]/ba/b" else Quality.audio().format)
             if (!rawAudio) {
                 req.addOption("-x")
-                req.addOption("--audio-format", "mp3")
-                req.addOption("--audio-quality", "${Quality.normalizeKbps(item.kbps)}K")
+                if (mp3) {
+                    req.addOption("--audio-format", "mp3")
+                    req.addOption("--audio-quality", "${Quality.normalizeKbps(item.kbps)}K")
+                    // LAME speed preset 7: several times faster on a phone CPU, indistinguishable at 96-320 kbps
+                    req.addOption("--postprocessor-args", "ExtractAudio+ffmpeg:-compression_level 7")
+                } else {
+                    req.addOption("--audio-format", "m4a")   // already-AAC sources are only re-wrapped (or left as they are)
+                }
             }
-            // YouTube: tags + cover + lyrics are written by AudioMeta (no extra ffmpeg passes, no thumbnail conversion)
-            if (embed && !yt && !rawAudio) {
-                req.addOption("--embed-metadata")
-                req.addOption("--embed-thumbnail")
-                req.addOption("--convert-thumbnails", "jpg")
-            }
+            // tags + cover are written afterwards in pure Kotlin (TagWriter): no extra ffmpeg passes, no thumbnail conversion
         } else {
             val f = if (muxed) Quality.videoMuxed(Quality.normalize(item.quality)) else Quality.video(Quality.normalize(item.quality))
             req.addOption("-f", f.format)
@@ -458,7 +524,7 @@ class DownloadManager(
     }
 
     private fun killProcess(id: String) {
-        try { YoutubeDL.getInstance().destroyProcessById(id) } catch (_: Throwable) { }
+        try { procIds[id]?.let { YoutubeDL.getInstance().destroyProcessById(it) } } catch (_: Throwable) { }
     }
 
     private fun tempDir(id: String): File {

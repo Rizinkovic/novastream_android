@@ -54,7 +54,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.MediaItem
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import coil.compose.AsyncImage
 import com.songrichard.novastream.core.Fmt
 import com.songrichard.novastream.core.S
@@ -70,8 +75,20 @@ private val AUDIO_SPEEDS = listOf(1f, 1.1f, 1.25f, 1.5f, 2f)
 
 /** Spotify-style "now playing": cover art, title, artist, genre, scrolling (time-synced) lyrics, transport. */
 @Composable
-fun AudioScreen(player: ExoPlayer, ui: AudioUi, onBack: () -> Unit) {
+fun AudioScreen(player: Player, loadUi: (MediaItem?) -> AudioUi, onBack: () -> Unit) {
     val c = Nova.c
+    var mediaId by remember { mutableStateOf(player.currentMediaItem?.mediaId.orEmpty()) }
+    var hasNext by remember { mutableStateOf(false) }
+    var hasPrev by remember { mutableStateOf(false) }
+    var repeat by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
+    var shuffle by remember { mutableStateOf(false) }
+    var ui by remember { mutableStateOf(loadUi(player.currentMediaItem)) }
+    // the track changed (next / previous / queue end): reload its tags, and re-check a few times for lyrics that arrive late
+    LaunchedEffect(mediaId) {
+        ui = loadUi(player.currentMediaItem)
+        var tries = 0
+        while (tries < 5 && ui.lyrics.isBlank() && ui.lrc.isBlank()) { kotlinx.coroutines.delay(4000); ui = loadUi(player.currentMediaItem); tries++ }
+    }
     var playing by remember { mutableStateOf(player.isPlaying) }
     var ended by remember { mutableStateOf(false) }
     var pos by remember { mutableLongStateOf(0L) }
@@ -86,6 +103,10 @@ fun AudioScreen(player: ExoPlayer, ui: AudioUi, onBack: () -> Unit) {
             ended = player.playbackState == Player.STATE_ENDED
             pos = player.currentPosition
             dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+            mediaId = player.currentMediaItem?.mediaId.orEmpty()
+            hasNext = player.hasNextMediaItem(); hasPrev = player.hasPreviousMediaItem()
+            repeat = player.repeatMode; shuffle = player.shuffleModeEnabled
+            speed = player.playbackParameters.speed
             kotlinx.coroutines.delay(250)
         }
     }
@@ -174,7 +195,10 @@ fun AudioScreen(player: ExoPlayer, ui: AudioUi, onBack: () -> Unit) {
                 )
                 Text(Fmt.eta(dur / 1000), color = Color.White, fontSize = 12.sp)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(46.dp).clip(CircleShape).clickable(enabled = hasPrev) { player.seekToPreviousMediaItem() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White.copy(alpha = if (hasPrev) 1f else 0.3f), modifier = Modifier.size(34.dp))
+                }
                 Box(Modifier.size(50.dp).clip(CircleShape).clickable { seekBy(-10_000L) }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Replay10, null, tint = Color.White, modifier = Modifier.size(32.dp))
                 }
@@ -189,14 +213,31 @@ fun AudioScreen(player: ExoPlayer, ui: AudioUi, onBack: () -> Unit) {
                 Box(Modifier.size(50.dp).clip(CircleShape).clickable { seekBy(10_000L) }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Forward10, null, tint = Color.White, modifier = Modifier.size(32.dp))
                 }
+                Box(Modifier.size(46.dp).clip(CircleShape).clickable(enabled = hasNext) { player.seekToNextMediaItem() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.SkipNext, null, tint = Color.White.copy(alpha = if (hasNext) 1f else 0.3f), modifier = Modifier.size(34.dp))
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(CircleShape).clickable { player.shuffleModeEnabled = !shuffle }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Shuffle, null, tint = if (shuffle) c.accent else Color.White.copy(alpha = 0.6f), modifier = Modifier.size(22.dp))
+                }
                 AUDIO_SPEEDS.forEach { v ->
                     val on = v == speed
                     Box(
                         Modifier.clip(RoundedCornerShape(50)).background(if (on) c.accent else Color.White.copy(alpha = 0.14f))
-                            .clickable { speed = v; player.setPlaybackSpeed(v) }.padding(horizontal = 13.dp, vertical = 7.dp),
+                            .clickable { speed = v; player.setPlaybackSpeed(v) }.padding(horizontal = 9.dp, vertical = 7.dp),
                     ) { Text(if (v == 1f) "1x" else "${v}x".replace(".0x", "x"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+                }
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).clickable {
+                        player.repeatMode = when (repeat) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null,
+                        tint = if (repeat == Player.REPEAT_MODE_OFF) Color.White.copy(alpha = 0.6f) else c.accent, modifier = Modifier.size(22.dp),
+                    )
                 }
             }
         }

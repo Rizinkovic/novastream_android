@@ -34,6 +34,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val engineUpdating = nova.engine.updating
     val manager get() = nova.manager
     val engine get() = nova.engine
+    val nowPlaying = nova.playback.now
+    fun togglePlayback() = nova.playback.toggle()
+    fun stopPlayback(ctx: Context) = nova.playback.stop(ctx)
 
     // ── home screen state (survives rotation) ───────────────────────────────
     var input by mutableStateOf("")
@@ -41,6 +44,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var audio by mutableStateOf(nova.settings.value.defaultAudio)
     var quality by mutableStateOf(nova.settings.value.defaultQuality)
     var kbps by mutableStateOf(nova.settings.value.mp3Kbps)
+    var audioFmt by mutableStateOf(nova.settings.value.audioFormat)
     var playlist by mutableStateOf(false)
     var detected by mutableStateOf<Detected?>(null)
         private set
@@ -58,6 +62,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { nova.settings.flow.map { it.defaultQuality }.distinctUntilChanged().collect { quality = it } }
         viewModelScope.launch { nova.settings.flow.map { it.defaultAudio }.distinctUntilChanged().collect { audio = it } }
         viewModelScope.launch { nova.settings.flow.map { it.mp3Kbps }.distinctUntilChanged().collect { kbps = it } }
+        viewModelScope.launch { nova.settings.flow.map { it.audioFormat }.distinctUntilChanged().collect { audioFmt = it } }
     }
 
     // ── input ───────────────────────────────────────────────────────────────
@@ -113,7 +118,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val id = nova.manager.enqueue(
-            NewDownload(url, audio, Quality.normalize(quality), Quality.normalizeKbps(kbps), playlist && UrlTools.looksLikePlaylist(url)),
+            NewDownload(url, audio, Quality.normalize(quality), Quality.normalizeKbps(kbps), playlist && UrlTools.looksLikePlaylist(url), Quality.normalizeAudioFormat(audioFmt)),
         )
         _events.tryEmit(if (id == null) S.alreadyQueued else S.addedToQueue)
         if (id != null) { clearInput(); detected = null }

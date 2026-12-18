@@ -21,5 +21,8 @@
 # Media3 / Compose are covered by their consumer rules; keep our manifest components by name
 -keep class com.songrichard.novastream.Icon* { *; }
 -keep class com.songrichard.novastream.PlayerActivity { *; }
+-keep class com.songrichard.novastream.playback.PlaybackService { *; }
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn org.checkerframework.**
 -dontwarn org.slf4j.**
 -dontwarn javax.annotation.**

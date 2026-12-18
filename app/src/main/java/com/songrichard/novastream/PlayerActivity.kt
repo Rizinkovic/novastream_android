@@ -6,48 +6,116 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
+import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import com.songrichard.novastream.engine.AudioMeta
-import com.songrichard.novastream.ui.screens.AudioScreen
-import com.songrichard.novastream.ui.screens.AudioUi
-import java.io.File
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import com.songrichard.novastream.data.Status
+import com.songrichard.novastream.engine.AudioMeta
+import com.songrichard.novastream.playback.QueueEntry
+import com.songrichard.novastream.playback.TagReader
+import com.songrichard.novastream.ui.screens.AudioScreen
+import com.songrichard.novastream.ui.screens.AudioUi
 import com.songrichard.novastream.ui.screens.PlayerScreen
 import com.songrichard.novastream.ui.theme.NovaTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
- * Built-in player (Media3/ExoPlayer): swipe the left half for brightness, the right half for volume,
- * double-tap a side for ∓10 s, speed 1x–2x, fit/fill, rotation. Opens downloaded videos and MP3s.
+ * The built-in player. Opens from the Downloads list, from a notification, from the mini player, AND from outside the
+ * app ("Open with NovaStream" on any audio/video file in a file manager).
+ *  - Audio: uses the app-wide player owned by [com.songrichard.novastream.playback.PlaybackService], so the music keeps
+ *    playing when this screen is closed, the screen locks or the app is swiped away.
+ *  - Video: its own ExoPlayer (swipe left half = brightness, right half = volume, double-tap = ∓10 s, speed, rotation).
  */
 class PlayerActivity : ComponentActivity() {
-    private var player: ExoPlayer? = null
+    private var video: ExoPlayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        val data: Uri? = intent.data
+        val resume = intent.getBooleanExtra(EXTRA_RESUME, false)
+        val isAudio = intent.getBooleanExtra(EXTRA_AUDIO, false) || (data != null && guessMime(data).startsWith("audio/"))
+
+        if (isAudio) startAudio(data, resume, savedInstanceState == null) else startVideo(data, savedInstanceState)
+    }
+
+    // ── audio ───────────────────────────────────────────────────────────────────────────────────
+    private fun startAudio(data: Uri?, resume: Boolean, first: Boolean) {
+        val hub = NovaApp.instance.playback
+        if (data == null && !hub.hasMedia) { finish(); return }
+        if (data != null && !resume && first) {
+            lifecycleScope.launch {
+                val (queue, start) = withContext(Dispatchers.IO) { buildQueue(data) }
+                hub.play(this@PlayerActivity, queue, start)
+            }
+        }
+        val player = hub.player()
+        setContent {
+            val s by NovaApp.instance.settings.flow.collectAsStateWithLifecycle()
+            NovaTheme(s) { AudioScreen(player, ::loadAudioUi, onBack = { finish() }) }
+        }
+    }
+
+    /** Everything downloaded as audio becomes the queue (newest first, like the Downloads list), starting at the tapped file. */
+    private fun buildQueue(data: Uri): Pair<List<QueueEntry>, Int> {
+        val items = NovaApp.instance.manager.items.value
+            .filter { it.audio && it.status == Status.Done && it.files.any { f -> f.mime.startsWith("audio/") } }
+            .sortedByDescending { it.createdAt }
+        val md = AudioMeta.metaDir(filesDir)
+        val queue = ArrayList<QueueEntry>()
+        var start = -1
+        for (d in items) {
+            val cover = File(md, "${d.id}.jpg").takeIf { c -> c.isFile }
+            for (f in d.files.filter { f -> f.mime.startsWith("audio/") }) {
+                if (start < 0 && f.uri == data.toString()) start = queue.size
+                queue += QueueEntry(
+                    uri = f.uri, title = if (d.files.size == 1) d.title.ifBlank { f.name.substringBeforeLast('.') } else f.name.substringBeforeLast('.'),
+                    artist = d.artist.ifBlank { d.uploader }, album = d.album, genre = d.genre, itemId = d.id, cover = cover,
+                )
+            }
+        }
+        if (start >= 0) return queue to start
+        // a file from outside the app: just that file, tags read from the file itself
+        return listOf(TagReader.read(this, data)) to 0
+    }
+
+    private fun loadAudioUi(item: MediaItem?): AudioUi {
+        val md = item?.mediaMetadata
+        val id = item?.mediaId?.substringBefore('#').orEmpty().takeIf { it != "ext" }.orEmpty()
+        val dir = AudioMeta.metaDir(filesDir)
+        fun txt(ext: String) = File(dir, "$id.$ext").takeIf { id.isNotEmpty() && it.isFile }?.readText().orEmpty()
+        return AudioUi(
+            title = md?.title?.toString().orEmpty(), artist = md?.artist?.toString().orEmpty(), genre = md?.genre?.toString().orEmpty(),
+            cover = md?.artworkUri?.path?.let(::File)?.takeIf { it.isFile }, lyrics = txt("txt"), lrc = txt("lrc"),
+        )
+    }
+
+    // ── video ───────────────────────────────────────────────────────────────────────────────────
+    private fun startVideo(uri: Uri?, savedInstanceState: Bundle?) {
+        if (uri == null) { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideBars()
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.').orEmpty() }
 
-        val uri: Uri = intent.data ?: run { finish(); return }
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-        val isAudio = intent.getBooleanExtra(EXTRA_AUDIO, false)
-        val itemId = intent.getStringExtra(EXTRA_ID).orEmpty()
-
-        val exo = ExoPlayer.Builder(this).build().also { player = it }
+        val exo = ExoPlayer.Builder(this).build().also { video = it }
         exo.setMediaItem(MediaItem.fromUri(uri))
         exo.prepare()
-        savedInstanceState?.getLong(KEY_POS)?.let { exo.seekTo(it) }
+        savedInstanceState?.getLong(KEY_POS, 0L)?.takeIf { it > 0 }?.let { exo.seekTo(it) }
         exo.playWhenReady = true
         // like VLC: landscape clips go landscape, portrait clips (TikTok/Reels) stay portrait
         exo.addListener(object : Player.Listener {
@@ -58,29 +126,17 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         })
-
         setContent {
             val s by NovaApp.instance.settings.flow.collectAsStateWithLifecycle()
-            NovaTheme(s) {
-                if (isAudio) {
-                    val ui = remember(itemId) { loadAudioUi(itemId, title) }
-                    AudioScreen(exo, ui, onBack = { finish() })
-                } else {
-                    PlayerScreen(exo, title, s.lang, onBack = { finish() }, onRotate = { toggleRotation() })
-                }
-            }
+            NovaTheme(s) { PlayerScreen(exo, title, s.lang, onBack = { finish() }, onRotate = { toggleRotation() }) }
         }
     }
 
-    private fun loadAudioUi(id: String, fallbackTitle: String): AudioUi {
-        val item = NovaApp.instance.manager.items.value.firstOrNull { it.id == id }
-        val md = AudioMeta.metaDir(filesDir)
-        fun txt(ext: String) = File(md, "$id.$ext").takeIf { id.isNotEmpty() && it.isFile }?.readText().orEmpty()
-        return AudioUi(
-            title = item?.title?.ifBlank { null } ?: fallbackTitle, artist = item?.artist?.ifBlank { null } ?: item?.uploader.orEmpty(),
-            genre = item?.genre.orEmpty(), cover = File(md, "$id.jpg").takeIf { id.isNotEmpty() && it.isFile },
-            lyrics = txt("txt"), lrc = txt("lrc"),
-        )
+    private fun guessMime(uri: Uri): String {
+        intent.type?.let { return it }
+        try { contentResolver.getType(uri)?.let { return it } } catch (_: Exception) { }
+        val ext = MimeTypeMap.getFileExtensionFromUrl(uri.toString()).lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
     }
 
     private fun toggleRotation() {
@@ -97,22 +153,23 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideBars()
+        if (hasFocus && video != null) hideBars()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        player?.let { outState.putLong(KEY_POS, it.currentPosition) }
+        video?.let { outState.putLong(KEY_POS, it.currentPosition) }
     }
 
+    /** Video pauses when the screen is left; audio is deliberately NOT touched: it keeps playing in the background. */
     override fun onStop() {
-        player?.pause()
+        video?.pause()
         super.onStop()
     }
 
     override fun onDestroy() {
-        player?.release()
-        player = null
+        video?.release()
+        video = null
         super.onDestroy()
     }
 
@@ -120,10 +177,15 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_AUDIO = "audio"
         const val EXTRA_ID = "id"
+        /** Show the player of what is already playing (mini player / notification tap) instead of starting something. */
+        const val EXTRA_RESUME = "resume"
         private const val KEY_POS = "pos"
 
         fun intent(ctx: android.content.Context, uri: String, title: String, audio: Boolean = false, id: String = ""): Intent =
             Intent(ctx, PlayerActivity::class.java).setData(Uri.parse(uri)).putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_AUDIO, audio).putExtra(EXTRA_ID, id)
+
+        fun resumeIntent(ctx: android.content.Context): Intent =
+            Intent(ctx, PlayerActivity::class.java).putExtra(EXTRA_AUDIO, true).putExtra(EXTRA_RESUME, true)
     }
 }

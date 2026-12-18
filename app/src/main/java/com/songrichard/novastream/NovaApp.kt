@@ -7,6 +7,7 @@ import com.songrichard.novastream.engine.DownloadManager
 import com.songrichard.novastream.engine.Engine
 import com.songrichard.novastream.engine.MediaSaver
 import com.songrichard.novastream.engine.Notifier
+import com.songrichard.novastream.playback.PlaybackHub
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,8 @@ class NovaApp : Application() {
         private set
     lateinit var manager: DownloadManager
         private set
+    lateinit var playback: PlaybackHub
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -37,6 +40,7 @@ class NovaApp : Application() {
         notifier = Notifier(this, settings)
         engine = Engine(this, settings, appScope)
         manager = DownloadManager(this, settings, DownloadStore(this), engine, saver)
+        playback = PlaybackHub(this)
 
         notifier.ensureChannels()
         // channel names follow the app language

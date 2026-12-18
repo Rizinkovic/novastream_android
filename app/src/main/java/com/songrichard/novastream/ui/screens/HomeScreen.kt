@@ -270,8 +270,12 @@ private fun OptionsCard(vm: MainViewModel) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Segmented(listOf(S.modeVideo.t(), S.modeAudio.t()), if (vm.audio) 1 else 0, { vm.audio = it == 1 })
             if (vm.audio) {
-                Text(S.mp3Quality.t(), color = c.muted, fontSize = 12.sp)
-                ChipRow(Quality.MP3_CHOICES.map { it to "$it kbps" }, vm.kbps, { vm.kbps = it })
+                Text(S.audioFormat.t(), color = c.muted, fontSize = 12.sp)
+                ChipRow(listOf("m4a" to S.fmtM4a.t(), "mp3" to S.fmtMp3.t()), vm.audioFmt, { vm.audioFmt = it })
+                if (vm.audioFmt == "mp3") {
+                    Text(S.mp3Quality.t(), color = c.muted, fontSize = 12.sp)
+                    ChipRow(Quality.MP3_CHOICES.map { it to "$it kbps" }, vm.kbps, { vm.kbps = it })
+                }
             } else {
                 Text(S.resolution.t(), color = c.muted, fontSize = 12.sp)
                 ChipRow(Quality.VIDEO_CHOICES.map { it to Quality.label(it) }, vm.quality, { vm.quality = it })

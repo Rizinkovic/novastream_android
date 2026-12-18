@@ -43,10 +43,18 @@ object S {
     val contactEmail = T("Email", "E-mail")
     val contactWebsite = T("Website", "Site web")
     val downloadVideo = T("Download video", "Télécharger la vidéo")
-    val downloadMp3 = T("Download MP3", "Télécharger en MP3")
+    val downloadMp3 = T("Download audio", "Télécharger l'audio")
     val playerSpeed = T("Speed", "Vitesse")
     val modeVideo = T("Video", "Vidéo")
-    val modeAudio = T("Audio (MP3)", "Audio (MP3)")
+    val modeAudio = T("Audio", "Audio")
+    val audioFormat = T("Audio format", "Format audio")
+    val fmtM4a = T("M4A · fast", "M4A · rapide")
+    val fmtMp3 = T("MP3 · converted", "MP3 · converti")
+    val audioFormatHint = T(
+        "M4A keeps the original AAC sound: no conversion, ready in seconds, plays on every phone. MP3 converts the file (slower).",
+        "M4A garde le son AAC d'origine : aucune conversion, prêt en quelques secondes, lu par tous les téléphones. MP3 convertit le fichier (plus lent).",
+    )
+    val miniClose = T("Stop playback", "Arrêter la lecture")
     val resolution = T("Resolution", "Résolution")
     val mp3Quality = T("MP3 quality (kbps)", "Qualité MP3 (kbps)")
     val playlist = T("Download entire playlist", "Télécharger toute la playlist")

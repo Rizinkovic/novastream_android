@@ -37,7 +37,12 @@ class DownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = NovaApp.instance
         app.notifier.ensureChannels()
-        goForeground(app.manager.items.value.filter { it.status.isActive })
+        // Android 12+ can refuse a foreground start (app in background, FGS quota, missing permission). That used to crash
+        // the process; now the service just stops and the download carries on while the app process is alive.
+        if (!goForeground(app.manager.items.value.filter { it.status.isActive })) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         acquireLocks()
 
         val id = intent?.getStringExtra(EXTRA_ID)
@@ -59,13 +64,16 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun goForeground(active: List<DownloadItem>) {
+    private fun goForeground(active: List<DownloadItem>): Boolean = try {
         val n = NovaApp.instance.notifier.summary(active)
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(Notifier.FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(Notifier.FG_ID, n)
         }
+        true
+    } catch (_: Throwable) {
+        false
     }
 
     private fun render(list: List<DownloadItem>) {
@@ -94,7 +102,7 @@ class DownloadService : Service() {
 
         if (active.isEmpty()) {
             releaseLocks()
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) { }
             stopSelf()
         } else {
             notifier.notify(Notifier.FG_ID, notifier.summary(active))
@@ -104,8 +112,7 @@ class DownloadService : Service() {
     /** Android 15 limits dataSync foreground services to ~6 h per day: pause cleanly instead of being killed. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         timedOut = true
-        NovaApp.instance.manager.pauseAll()
-        stopSelf()
+        try { NovaApp.instance.manager.pauseAll() } finally { stopSelf() }
     }
 
     @Suppress("DEPRECATION")

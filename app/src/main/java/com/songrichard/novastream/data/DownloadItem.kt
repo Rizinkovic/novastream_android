@@ -48,6 +48,7 @@ data class DownloadItem(
     val artist: String = "",
     val album: String = "",
     val genre: String = "",
+    val audioFmt: String = "mp3",   // old saved items were all MP3
 ) {
     val displayTitle: String get() = title.ifBlank { url.removePrefix("https://").removePrefix("http://").removePrefix("www.") }
     val primaryFile: SavedFile? get() = files.firstOrNull()
@@ -86,7 +87,7 @@ class DownloadStore(ctx: Context) {
         put("title", i.title); put("up", i.uploader); put("thumb", i.thumbnail); put("status", i.status.name)
         put("progress", i.progress.toDouble()); put("total", i.totalBytes); put("dl", i.downloadedBytes)
         put("index", i.index); put("count", i.count)
-        put("err", i.error?.name ?: ""); put("errd", i.errorDetail); put("fin", i.finishedAt); put("artist", i.artist); put("album", i.album); put("genre", i.genre)
+        put("err", i.error?.name ?: ""); put("errd", i.errorDetail); put("fin", i.finishedAt); put("artist", i.artist); put("album", i.album); put("genre", i.genre); put("afmt", i.audioFmt)
         put("files", JSONArray().also { a ->
             i.files.forEach { f -> a.put(JSONObject().put("u", f.uri).put("n", f.name).put("m", f.mime).put("s", f.size)) }
         })
@@ -112,7 +113,7 @@ class DownloadStore(ctx: Context) {
             downloadedBytes = o.optLong("dl"), index = o.optInt("index"), count = o.optInt("count"),
             files = files, error = ErrorKind.entries.firstOrNull { it.name == o.optString("err") },
             errorDetail = o.optString("errd"), finishedAt = o.optLong("fin"),
-            artist = o.optString("artist"), album = o.optString("album"), genre = o.optString("genre"),
+            artist = o.optString("artist"), album = o.optString("album"), genre = o.optString("genre"), audioFmt = o.optString("afmt", "mp3"),
         )
     }
 }

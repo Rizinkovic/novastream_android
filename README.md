@@ -51,3 +51,9 @@ JDK 17 + Android SDK 35: `./gradlew :app:assembleRelease` → `app/build/outputs
 
 ## Layout
 `core/` pure Kotlin (URL rules, format selection, retry ladder, progress parser, i18n) – unit-tested in `app/src/test` · `engine/` yt-dlp wrapper, queue, service, notifications, MediaStore saver · `data/` settings + persistence · `ui/` Compose screens/theme/effects.
+
+## v1.1 changes (QA fixes)
+* **Tags & cover on every audio download** (title, artist, album, genre, year, square cover; MP3 *and* M4A, all sites) via `engine/TagWriter.kt` (pure Kotlin, unit-tested) + MediaStore columns. Lyrics no longer block the download.
+* **Fast audio**: new *M4A · fast* format (no conversion, default) next to MP3 (LAME fast preset). Subtitles/extra passes skipped for audio; waits for engine self-update instead of racing it.
+* **Player**: tap any finished download to open it; background music (Media3 MediaSessionService, notification + lock screen controls), queue with next/previous/shuffle/repeat, mini player, "Open with NovaStream" for external audio/video files.
+* **Crash hardening**: foreground-service start failures, unique yt-dlp process ids (pause→resume), unique list keys.

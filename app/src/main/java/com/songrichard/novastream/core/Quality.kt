@@ -8,6 +8,11 @@ object Quality {
     val VIDEO_CHOICES: List<String> = listOf("best", "2160", "1440", "1080", "720", "480", "360", "240")
     val MP3_CHOICES: List<Int> = listOf(96, 128, 192, 320)
 
+    /** "m4a" = AAC kept as-is (no conversion: seconds, not minutes). "mp3" = converted (slower, universal). */
+    val AUDIO_FORMATS: List<String> = listOf("m4a", "mp3")
+    const val DEFAULT_AUDIO_FORMAT = "m4a"
+    fun normalizeAudioFormat(f: String?): String = if (f != null && f in AUDIO_FORMATS) f else DEFAULT_AUDIO_FORMAT
+
     const val DEFAULT_VIDEO = "720"
     const val DEFAULT_MP3 = 128
 
