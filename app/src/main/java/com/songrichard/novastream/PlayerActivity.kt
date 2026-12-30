@@ -16,6 +16,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -54,6 +56,15 @@ class PlayerActivity : ComponentActivity() {
         if (isAudio) startAudio(data, resume, savedInstanceState == null) else startVideo(data, savedInstanceState)
     }
 
+    /** singleTop: opening another file while the player is on screen must show that file, not the previous one. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.data != null && intent.data != this.intent.data) {
+            finish()
+            startActivity(intent)
+        }
+    }
+
     // ── audio ───────────────────────────────────────────────────────────────────────────────────
     private fun startAudio(data: Uri?, resume: Boolean, first: Boolean) {
         val hub = NovaApp.instance.playback
@@ -62,6 +73,7 @@ class PlayerActivity : ComponentActivity() {
             lifecycleScope.launch {
                 val (queue, start) = withContext(Dispatchers.IO) { buildQueue(data) }
                 hub.play(this@PlayerActivity, queue, start)
+                if (intent.hasExtra(EXTRA_SHUFFLE)) hub.player().shuffleModeEnabled = intent.getBooleanExtra(EXTRA_SHUFFLE, false)
             }
         }
         val player = hub.player()
@@ -81,10 +93,11 @@ class PlayerActivity : ComponentActivity() {
         var start = -1
         for (d in items) {
             val cover = File(md, "${d.id}.jpg").takeIf { c -> c.isFile }
-            for (f in d.files.filter { f -> f.mime.startsWith("audio/") }) {
+            val tracks = d.files.filter { f -> f.isAudio }
+            for (f in tracks) {
                 if (start < 0 && f.uri == data.toString()) start = queue.size
                 queue += QueueEntry(
-                    uri = f.uri, title = if (d.files.size == 1) d.title.ifBlank { f.name.substringBeforeLast('.') } else f.name.substringBeforeLast('.'),
+                    uri = f.uri, title = if (tracks.size == 1) d.title.ifBlank { f.baseName } else f.baseName,
                     artist = d.artist.ifBlank { d.uploader }, album = d.album, genre = d.genre, itemId = d.id, cover = cover,
                 )
             }
@@ -112,7 +125,11 @@ class PlayerActivity : ComponentActivity() {
         hideBars()
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.').orEmpty() }
 
-        val exo = ExoPlayer.Builder(this).build().also { video = it }
+        // audio focus: a video pauses the background music (and calls pause the video)
+        val exo = ExoPlayer.Builder(this)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .build().also { video = it }
         exo.setMediaItem(MediaItem.fromUri(uri))
         exo.prepare()
         savedInstanceState?.getLong(KEY_POS, 0L)?.takeIf { it > 0 }?.let { exo.seekTo(it) }
@@ -179,6 +196,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_ID = "id"
         /** Show the player of what is already playing (mini player / notification tap) instead of starting something. */
         const val EXTRA_RESUME = "resume"
+        const val EXTRA_SHUFFLE = "shuffle"
         private const val KEY_POS = "pos"
 
         fun intent(ctx: android.content.Context, uri: String, title: String, audio: Boolean = false, id: String = ""): Intent =

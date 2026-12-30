@@ -108,7 +108,7 @@ fun SettingsScreen(vm: MainViewModel, s: Settings, updating: Boolean, onReadForm
                         Text(S.setDefaultMode.t(), color = c.text, fontWeight = FontWeight.SemiBold)
                         Segmented(listOf(S.modeVideo.t(), S.modeAudio.t()), if (s.defaultAudio) 1 else 0, { i -> vm.updateSettings { it.copy(defaultAudio = i == 1) } })
                         Text(S.audioFormat.t(), color = c.text, fontWeight = FontWeight.SemiBold)
-                        ChipRow(listOf("m4a" to S.fmtM4a.t(), "mp3" to S.fmtMp3.t()), s.audioFormat, { f -> vm.updateSettings { it.copy(audioFormat = f) } })
+                        ChipRow(listOf("mp3" to S.fmtMp3.t(), "m4a" to S.fmtM4a.t()), s.audioFormat, { f -> vm.updateSettings { it.copy(audioFormat = f) } })
                         Text(S.audioFormatHint.t(), color = c.muted, fontSize = 12.sp)
                         if (s.audioFormat == "mp3") {
                             Text(S.mp3Quality.t(), color = c.text, fontWeight = FontWeight.SemiBold)

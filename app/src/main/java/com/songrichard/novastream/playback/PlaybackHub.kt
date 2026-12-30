@@ -87,7 +87,9 @@ class PlaybackHub(private val app: Application) {
         val p = player()
         val idx = start.coerceIn(0, queue.lastIndex)
         val target = mediaId(queue[idx], idx)
-        if (p.currentMediaItem?.mediaId == target && p.mediaItemCount == queue.size) {
+        val current = p.currentMediaItem
+        // same track, same queue and not renamed since: just carry on
+        if (current?.mediaId == target && current.mediaMetadata.title?.toString() == queue[idx].title && p.mediaItemCount == queue.size) {
             if (!p.isPlaying) p.play()
         } else {
             p.setMediaItems(queue.mapIndexed { i, e -> toItem(e, i) }, idx, 0L)

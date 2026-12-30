@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Environment
 import androidx.annotation.RequiresApi
 import android.provider.MediaStore
+import com.songrichard.novastream.core.Outputs
 import com.songrichard.novastream.data.SavedFile
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -27,14 +28,12 @@ class MediaSaver(private val ctx: Context) {
 
     private enum class Kind(val dir: String) { Video(Environment.DIRECTORY_MOVIES), Audio(Environment.DIRECTORY_MUSIC), Other(Environment.DIRECTORY_DOWNLOADS) }
 
-    fun isMedia(f: File): Boolean = f.isFile && !f.name.endsWith(".part") && ext(f) in SAVE_EXT
-
     fun save(file: File, tags: AudioInfo? = null, onBytes: (Long) -> Unit): SavedFile {
         val ext = ext(file)
         val mime = MIME[ext] ?: "application/octet-stream"
         val kind = when {
-            ext in VIDEO_EXT -> Kind.Video
-            ext in AUDIO_EXT -> Kind.Audio
+            ext in Outputs.VIDEO -> Kind.Video
+            ext in Outputs.AUDIO -> Kind.Audio
             else -> Kind.Other
         }
         return if (Build.VERSION.SDK_INT >= 29) saveScoped(file, mime, kind, tags, onBytes) else saveLegacy(file, mime, kind, onBytes)
@@ -86,10 +85,7 @@ class MediaSaver(private val ctx: Context) {
         var n = 1
         while (target.exists()) { target = File(dir, "${file.nameWithoutExtension} ($n).${file.extension}"); n++ }
         copy(file, target.outputStream(), onBytes)
-        val latch = CountDownLatch(1)
-        var scanned: Uri? = null
-        MediaScannerConnection.scanFile(ctx, arrayOf(target.absolutePath), arrayOf(mime)) { _, u -> scanned = u; latch.countDown() }
-        latch.await(3, TimeUnit.SECONDS)
+        val scanned = scan(target, mime)
         return SavedFile((scanned ?: Uri.fromFile(target)).toString(), target.name, mime, target.length())
     }
 
@@ -107,6 +103,79 @@ class MediaSaver(private val ctx: Context) {
                 }
                 o.flush()
             }
+        }
+    }
+
+    /**
+     * Gives a saved file a new name ([base] has no extension); MP3 / M4A also get it as their title tag.
+     * @return the updated record, or null when Android refused (file gone, or owned by a previous installation).
+     */
+    fun rename(f: SavedFile, base: String): SavedFile? = try {
+        val ext = f.name.substringAfterLast('.', "")
+        val name = if (ext.isEmpty()) base else "$base.$ext"
+        val uri = Uri.parse(f.uri)
+        val size = if (f.isAudio) retitle(uri, ext, base) ?: f.size else f.size
+        if (uri.scheme == "file") renameDirect(File(uri.path ?: ""), name, f.mime)?.let { f.copy(uri = Uri.fromFile(it).toString(), name = it.name, size = size) }
+        else if (Build.VERSION.SDK_INT >= 29) {
+            val v = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                if (f.isAudio) put(MediaStore.Audio.AudioColumns.TITLE, base)
+            }
+            if (resolver.update(uri, v, null, null) < 1) null
+            else f.copy(name = query(uri, MediaStore.MediaColumns.DISPLAY_NAME) ?: name, size = size)   // Android may add " (1)"
+        } else {
+            @Suppress("DEPRECATION")
+            val path = query(uri, MediaStore.MediaColumns.DATA)
+            val target = path?.let { renameDirect(File(it), name, f.mime) }
+            target?.let {
+                runCatching { resolver.delete(uri, null, null) }
+                f.copy(uri = (scan(it, f.mime) ?: Uri.fromFile(it)).toString(), name = it.name, size = size)
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun renameDirect(src: File, name: String, mime: String): File? {
+        val target = File(src.parentFile, name)
+        if (!src.isFile || target.exists() || !src.renameTo(target)) return null
+        scan(target, mime)
+        return target
+    }
+
+    private fun query(uri: Uri, column: String): String? =
+        resolver.query(uri, arrayOf(column), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+    private fun scan(f: File, mime: String): Uri? {
+        val latch = CountDownLatch(1)
+        var found: Uri? = null
+        MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), arrayOf(mime)) { _, u -> found = u; latch.countDown() }
+        latch.await(3, TimeUnit.SECONDS)
+        return found
+    }
+
+    /** Rewrites the title tag in place. Works on copies first, and puts the original back if writing fails. */
+    private fun retitle(uri: Uri, ext: String, title: String): Long? {
+        val original = File(ctx.cacheDir, "retitle.orig")
+        val edited = File(ctx.cacheDir, "retitle.new")
+        fun write(from: File) = (resolver.openOutputStream(uri, "rwt") ?: throw java.io.IOException("Cannot write")).use { o ->
+            from.inputStream().use { it.copyTo(o, 256 * 1024) }
+        }
+        return try {
+            (resolver.openInputStream(uri) ?: return null).use { i -> original.outputStream().use { i.copyTo(it, 256 * 1024) } }
+            if (!TagWriter.retitle(original, edited, ext, title)) null
+            else try {
+                write(edited)
+                edited.length()
+            } catch (e: Exception) {
+                runCatching { write(original) }
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            original.delete()
+            edited.delete()
         }
     }
 
@@ -130,9 +199,6 @@ class MediaSaver(private val ctx: Context) {
 
     companion object {
         const val FOLDER = "NovaStream"
-        val VIDEO_EXT = setOf("mp4", "mkv", "webm", "mov", "m4v", "3gp", "avi", "flv", "ts")
-        val AUDIO_EXT = setOf("mp3", "m4a", "opus", "ogg", "aac", "wav", "flac", "weba")
-        val SAVE_EXT = VIDEO_EXT + AUDIO_EXT + setOf("srt", "vtt")
         val MIME = mapOf(
             "mp4" to "video/mp4", "mkv" to "video/x-matroska", "webm" to "video/webm", "mov" to "video/quicktime",
             "m4v" to "video/x-m4v", "3gp" to "video/3gpp", "avi" to "video/x-msvideo", "flv" to "video/x-flv", "ts" to "video/mp2t",

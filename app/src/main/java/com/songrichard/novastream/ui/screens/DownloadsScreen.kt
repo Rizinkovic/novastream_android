@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Info
@@ -104,11 +105,15 @@ fun statusText(i: DownloadItem, lang: Lang): String = when (i.status) {
 fun DownloadsScreen(vm: MainViewModel, lang: Lang, items: List<DownloadItem>) {
     val c = Nova.c
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val shown = when (tab) {
-        1 -> items.filter { it.status == Status.Done }
-        2 -> items.filter { it.status.isFailure }
-        else -> items
-    }.sortedByDescending { it.createdAt }      // day headers rely on this order: it also guarantees unique LazyColumn keys
+    val sorted = items.sortedByDescending { it.createdAt }      // day headers rely on this order: it also guarantees unique LazyColumn keys
+    val shown = if (tab == 3) sorted.filter { it.status.isFailure } else sorted
+    // Videos and Music are split by what each file actually is, one row per file
+    val library = remember(items, tab) {
+        if (tab != 1 && tab != 2) emptyList()
+        else sorted.filter { it.status == Status.Done }.flatMap { item ->
+            item.files.filter { if (tab == 1) it.isVideo else it.isAudio }.map { LibraryFile(item, it) }
+        }
+    }
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c.accent.copy(alpha = 0.22f), c.bg, c.bg)))) {
         Row(Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(S.navDownloads.t(), color = c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -118,16 +123,25 @@ fun DownloadsScreen(vm: MainViewModel, lang: Lang, items: List<DownloadItem>) {
             ) { Icon(Icons.Rounded.DeleteSweep, S.actionClearDone.t(), tint = c.text) }
         }
         Segmented(
-            listOf(S.tabAll.t(), S.tabComplete.t(), S.tabFailed.t()), tab, { tab = it },
+            listOf(S.tabAll.t(), S.tabVideos.t(), S.tabMusic.t(), S.tabFailed.t()), tab, { tab = it },
             Modifier.padding(horizontal = 16.dp),
         )
-        if (shown.isEmpty()) {
+        val libraryTab = tab == 1 || tab == 2
+        if (if (libraryTab) library.isEmpty() else shown.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Download, null, tint = c.muted, modifier = Modifier.size(56.dp))
                     Spacer(Modifier.height(10.dp))
                     Text(S.emptyDownloads.t(), color = c.muted, fontSize = 15.sp)
                 }
+            }
+        } else if (libraryTab) {
+            LazyColumn(
+                Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (tab == 2) item(key = "playall") { PlayAllBar(library, lang) }
+                items(library, key = { it.item.id + "/" + it.file.uri }) { LibraryRow(it, vm, lang, Modifier.animateItem()) }
             }
         } else {
             LazyColumn(
@@ -157,6 +171,8 @@ fun DownloadRow(item: DownloadItem, vm: MainViewModel, lang: Lang, modifier: Mod
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    val single = item.files.singleOrNull { it.isVideo || it.isAudio }
     val active = item.status.isActive
     val justDone = item.status == Status.Done && System.currentTimeMillis() - item.finishedAt < 5000
 
@@ -187,6 +203,7 @@ fun DownloadRow(item: DownloadItem, vm: MainViewModel, lang: Lang, modifier: Mod
                         Text(
                             listOfNotNull(
                                 item.platform.label, if (item.audio) (if (item.audioFmt == "mp3") "🎵 MP3 ${item.kbps} kbps" else "🎵 M4A") else "🎬 " + (if (item.quality == "best") "MP4" else "MP4 ${item.quality}p"),
+                                S.noSoundAtSource.t().takeIf { item.noAudio },
                                 Fmt.bytes(item.savedBytes).takeIf { item.savedBytes > 0 },
                             ).joinToString(" · "),
                             color = c.muted, fontSize = 12.sp,
@@ -228,6 +245,7 @@ fun DownloadRow(item: DownloadItem, vm: MainViewModel, lang: Lang, modifier: Mod
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.card) {
                     if (item.status == Status.Done && item.primaryFile != null) {
                         MenuItem(Icons.Rounded.OpenInNew, S.actionOpen.t()) { menu = false; openFile(ctx, item.primaryFile!!, lang) }
+                        if (single != null) MenuItem(Icons.Rounded.Edit, S.actionRename.t()) { menu = false; renaming = true }
                         MenuItem(Icons.Rounded.Share, S.actionShare.t()) { menu = false; shareFile(ctx, item.primaryFile!!, lang) }
                     }
                     if (active) MenuItem(Icons.Rounded.Close, S.actionCancel.t()) { menu = false; vm.manager.cancel(item.id) }
@@ -244,6 +262,10 @@ fun DownloadRow(item: DownloadItem, vm: MainViewModel, lang: Lang, modifier: Mod
         if (justDone) ConfettiBurst(trigger = item.id, modifier = Modifier.matchParentSize())
     }
 
+    if (renaming && single != null) {
+        RenameDialog(LibraryFile(item, single).title, onDismiss = { renaming = false }) { renaming = false; vm.renameFile(item.id, single.uri, it) }
+    }
+
     if (details) {
         AlertDialog(
             onDismissRequest = { details = false },
@@ -257,7 +279,7 @@ fun DownloadRow(item: DownloadItem, vm: MainViewModel, lang: Lang, modifier: Mod
 }
 
 @Composable
-private fun MenuItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
+internal fun MenuItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
     val c = Nova.c
     DropdownMenuItem(
         text = { Text(label, color = if (danger) c.danger else c.text) },
@@ -278,26 +300,32 @@ private fun RoundBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, desc
 @Composable
 private fun Thumb(item: DownloadItem) {
     val c = Nova.c
-    val bob by rememberInfiniteTransition(label = "bob").animateFloat(
-        0f, -4f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "bobY",
-    )
+    val art = artworkFor(item)
     Box(
         Modifier.size(width = 92.dp, height = 68.dp).clip(RoundedCornerShape(14.dp))
             .background(Brush.linearGradient(listOf(c.accentDark, c.accent))),
         contentAlignment = Alignment.Center,
     ) {
-        if (item.thumbnail.isNotBlank()) {
-            AsyncImage(item.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (art != null) {
+            AsyncImage(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             Icon(
                 if (item.audio) Icons.Rounded.MusicNote else Icons.Rounded.Download, null, tint = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.size(30.dp).offset(y = if (item.status.isRunning) bob.dp else 0.dp),
+                modifier = if (item.status.isRunning) Modifier.size(30.dp).bobbing() else Modifier.size(30.dp),
             )
         }
-        if (item.audio && item.thumbnail.isNotBlank()) {
+        if (item.audio && art != null) {
             Box(Modifier.align(Alignment.BottomStart).padding(4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(4.dp)) {
                 Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(12.dp))
             }
         }
     }
+}
+
+@Composable
+private fun Modifier.bobbing(): Modifier {
+    val bob by rememberInfiniteTransition(label = "bob").animateFloat(
+        0f, -4f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "bobY",
+    )
+    return offset(y = bob.dp)
 }

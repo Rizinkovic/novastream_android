@@ -52,6 +52,21 @@ fun openFile(ctx: Context, f: SavedFile, lang: Lang) {
     }
 }
 
+/** Plays the whole music library, from the top or shuffled. */
+fun playAll(ctx: Context, files: List<SavedFile>, shuffle: Boolean, lang: Lang) {
+    val available = files.filter { NovaApp.instance.saver.exists(it.uri) }
+    val first = (if (shuffle) available.randomOrNull() else available.firstOrNull())
+    if (first == null) {
+        Toast.makeText(ctx, S.fileMissing.get(lang), Toast.LENGTH_LONG).show()
+        return
+    }
+    ctx.startActivity(
+        com.songrichard.novastream.PlayerActivity.intent(ctx, first.uri, first.baseName, audio = true)
+            .putExtra(com.songrichard.novastream.PlayerActivity.EXTRA_SHUFFLE, shuffle)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+}
+
 fun shareFile(ctx: Context, f: SavedFile, lang: Lang) {
     if (!NovaApp.instance.saver.exists(f.uri)) {
         Toast.makeText(ctx, S.fileMissing.get(lang), Toast.LENGTH_LONG).show()

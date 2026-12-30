@@ -15,6 +15,7 @@ import com.songrichard.novastream.core.T
 import com.songrichard.novastream.core.UrlTools
 import com.songrichard.novastream.data.Settings
 import com.songrichard.novastream.engine.NewDownload
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -108,6 +109,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissDetected() { detected = null }
+
+    // ── library ─────────────────────────────────────────────────────────────
+    fun renameFile(id: String, uri: String, name: String) {
+        viewModelScope.launch(Dispatchers.IO) { if (!nova.manager.rename(id, uri, name)) _events.tryEmit(S.renameFailed) }
+    }
+
+    fun deleteFile(id: String, uri: String) {
+        viewModelScope.launch(Dispatchers.IO) { nova.manager.removeFile(id, uri) }
+    }
 
     // ── actions ─────────────────────────────────────────────────────────────
     fun startDownload() {

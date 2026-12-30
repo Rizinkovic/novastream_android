@@ -13,7 +13,9 @@ enum class ErrorKind {
 
 object ErrorClassifier {
     fun classify(message: String?): ErrorKind {
-        val l = (message ?: "").lowercase()
+        // yt-dlp's stderr also carries warnings ("unable to download thumbnail"): judge the ERROR lines when there are any
+        val all = (message ?: "").lowercase()
+        val l = all.lines().filter { it.startsWith("error:") }.joinToString("\n").ifEmpty { all }
         return when {
             "no space left" in l || "enospc" in l -> ErrorKind.NoSpace
             "not a bot" in l || "sign in to confirm" in l || "captcha" in l || "no video formats found" in l -> ErrorKind.Bot

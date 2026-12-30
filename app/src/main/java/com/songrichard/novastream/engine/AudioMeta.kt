@@ -31,8 +31,6 @@ object AudioMeta {
     )
     private val TRAILING = Regex("""\s*[|｜]\s*.*$""")
 
-    fun safeName(s: String): String = s.map { if (it in "\\/:*?\"<>|") ' ' else it }.joinToString("").trim()
-
     fun metaDir(filesDir: File) = File(filesDir, "meta").apply { mkdirs() }
 
     /** Clean "Artist - Song (Official Video)" style YouTube titles into proper tags. */
@@ -79,8 +77,20 @@ object AudioMeta {
         )
     }
 
-    /** Cover only (a few hundred ms). Runs while the audio downloads. Never throws. */
-    fun fetchCover(i: Parsed.Info): ByteArray? = runCatching { coverFor(i) }.getOrNull()
+    /**
+     * Square JPEG cover. The thumbnail yt-dlp saved next to the media is used first (it was fetched with the right
+     * headers and cookies, which Instagram / Facebook require); downloading it again is only the fallback.
+     */
+    fun cover(i: Parsed.Info, local: File?): ByteArray? = runCatching { coverFromFile(i, local) }.getOrNull()
+        ?: runCatching { coverFor(i) }.getOrNull()
+
+    private fun coverFromFile(i: Parsed.Info, f: File?): ByteArray? {
+        if (f == null || !f.isFile) return null
+        val bmp = BitmapFactory.decodeFile(f.absolutePath) ?: return null
+        // 4:3 YouTube thumbnails carry black bars above and below the 16:9 picture
+        val letterboxed = i.extractor.startsWith("Youtube", ignoreCase = true) && bmp.width * 3 == bmp.height * 4
+        return squareJpeg(bmp, letterboxed)
+    }
 
     /** Lyrics (LRCLIB). Slow / often unreachable, so it is NEVER waited for on the critical path. Never throws. */
     fun fetchLyricsFor(i: Parsed.Info, artist: String, title: String): Pair<String, String>? =
@@ -91,7 +101,10 @@ object AudioMeta {
         val c = (URL(url).openConnection() as HttpURLConnection)
         return try {
             c.connectTimeout = timeout; c.readTimeout = timeout
-            c.setRequestProperty("User-Agent", "NovaStream/1.0 (https://novastr.vercel.app)")
+            // image CDNs reject unknown clients; LRCLIB asks clients to identify themselves
+            val agent = if ("lrclib.net" in url) "NovaStream/1.0 (https://novastr.vercel.app)"
+            else "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"
+            c.setRequestProperty("User-Agent", agent)
             if (c.responseCode != 200) null else c.inputStream.use { it.readBytes() }
         } catch (_: Exception) {
             null
@@ -116,7 +129,7 @@ object AudioMeta {
         for ((url, letterboxed) in tries) {
             val raw = get(url) ?: continue
             val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: continue
-            if (bmp.width < 200) continue
+            if (bmp.width < 100) continue
             return squareJpeg(bmp, letterboxed)
         }
         return null

@@ -45,6 +45,7 @@ class NovaApp : Application() {
         notifier.ensureChannels()
         // channel names follow the app language
         appScope.launch { settings.flow.map { it.lang }.distinctUntilChanged().collect { notifier.ensureChannels() } }
+        engine.isBusy = { manager.isBusy }
         engine.start()
     }
 

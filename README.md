@@ -35,7 +35,7 @@ JDK 17 + Android SDK 35: `./gradlew :app:assembleRelease` → `app/build/outputs
 | TikTok, Snapchat, Facebook, Instagram, YouTube, X | yt-dlp engine (`engine/DownloadManager.kt`) + 1000+ other sites |
 | YouTube not blocked by captcha/bot checks | Retry ladder ported from desktop: `android_vr` → `default,tv` → `web_embedded,mweb` → `ios,tv_simply` → (your cookies, if imported) → plain. Engine self-updates every 12 h (Settings → Advanced). See *Honest limits*. |
 | Default resolution, changeable | Settings → default video resolution (default 720p); per-download override on Home |
-| MP3 + video | Video/MP3 switch on Home; MP3 bitrate 96–320 kbps; optional cover art + tags |
+| MP3 + video | Video/MP3 switch on Home; MP3 (default) or M4A; MP3 bitrate 96–320 kbps; optional cover art + tags |
 | No login | None. First launch shows the **responsibility form** (read, tick, type name, sign with finger). Stored on-device only; re-readable in Settings → About |
 | Themes + FR/EN | 4 palettes × Dark/Light/System; French default, instant language switch |
 | Clipboard auto-detect | On every app focus, known-platform links are offered (or auto-started if enabled). Also **Share → NovaStream** from any app |
@@ -54,6 +54,14 @@ JDK 17 + Android SDK 35: `./gradlew :app:assembleRelease` → `app/build/outputs
 
 ## v1.1 changes (QA fixes)
 * **Tags & cover on every audio download** (title, artist, album, genre, year, square cover; MP3 *and* M4A, all sites) via `engine/TagWriter.kt` (pure Kotlin, unit-tested) + MediaStore columns. Lyrics no longer block the download.
-* **Fast audio**: new *M4A · fast* format (no conversion, default) next to MP3 (LAME fast preset). Subtitles/extra passes skipped for audio; waits for engine self-update instead of racing it.
+* **Fast audio**: *M4A* format (no conversion) next to MP3 (LAME fast preset). Subtitles/extra passes skipped for audio; waits for engine self-update instead of racing it.
 * **Player**: tap any finished download to open it; background music (Media3 MediaSessionService, notification + lock screen controls), queue with next/previous/shuffle/repeat, mini player, "Open with NovaStream" for external audio/video files.
 * **Crash hardening**: foreground-service start failures, unique yt-dlp process ids (pause→resume), unique list keys.
+
+## v1.2 changes
+* **Silent videos**: per-site format selection (TikTok reports `h264`, not `avc1`, and its HEVC variants are often silent). Every video is checked for a sound track; a silent one is fetched again another way, and marked "no sound at source" only if every way is silent.
+* **MP3 is really MP3**: default format again; the old fallback that kept M4A / video is gone. Anything that is not MP3 is converted on the phone, or the download fails with an error.
+* **Tags and cover**: read from yt-dlp's `info.json` and saved thumbnail; fragmented M4A is remuxed first; file names are limited in bytes (long non-Latin titles used to lose their tags).
+* **Speed**: audio/video streams are merged by copy (re-encoding only when the sound is not AAC); routine engine updates wait until no download is running.
+* **Library**: separate Videos and Music tabs, tap to open, rename, delete per file, Play all / Shuffle.
+* **Background music**: the media session is now registered, so the notification appears and playback survives leaving the app.

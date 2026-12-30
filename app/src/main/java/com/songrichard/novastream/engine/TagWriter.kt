@@ -212,4 +212,131 @@ object TagWriter {
         }
         return true
     }
+
+    /** True for DASH / HLS style MP4s (moof fragments): many players show no tags for them until they are remuxed. */
+    fun isFragmented(src: File): Boolean = try {
+        RandomAccessFile(src, "r").use { raf -> readBoxes(raf, 0, raf.length()).any { it.type == "moof" } }
+    } catch (_: Exception) {
+        false
+    }
+
+    // ═══════════════════════════ rename: change the title only ═════════════════════════════════════
+
+    /**
+     * Copies [src] to [dst] with a new title tag, leaving artist, cover, lyrics, etc. untouched.
+     * @return false when the file has no tag this can edit safely (the caller then renames the file only).
+     */
+    fun retitle(src: File, dst: File, ext: String, title: String): Boolean = try {
+        when (ext.lowercase()) {
+            "mp3" -> retitleId3(src, dst, title)
+            "m4a" -> retitleMp4(src, dst, title)
+            else -> false
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun syncsafe(b: ByteArray, at: Int): Int =
+        ((b[at].toInt() and 0x7F) shl 21) or ((b[at + 1].toInt() and 0x7F) shl 14) or
+            ((b[at + 2].toInt() and 0x7F) shl 7) or (b[at + 3].toInt() and 0x7F)
+
+    private fun retitleId3(src: File, dst: File, title: String): Boolean {
+        RandomAccessFile(src, "r").use { raf ->
+            val head = ByteArray(10)
+            if (raf.length() < 10) return false
+            raf.readFully(head)
+            // only plain ID3v2.3 (what this app writes): other versions / flags are left alone
+            if (String(head, 0, 3) != "ID3" || head[3].toInt() != 3 || head[5].toInt() != 0) return false
+            val size = syncsafe(head, 6)
+            if (size <= 0 || size + 10L > raf.length()) return false
+            val old = ByteArray(size)
+            raf.readFully(old)
+
+            val frames = ByteArrayOutputStream()
+            val (e, b) = enc(title.trim())
+            val data = byteArrayOf(e) + b + if (e.toInt() == 1) byteArrayOf(0, 0) else byteArrayOf(0)
+            frames.write("TIT2".toByteArray()); frames.write(ByteBuffer.allocate(4).putInt(data.size).array())
+            frames.write(byteArrayOf(0, 0)); frames.write(data)
+            var p = 0
+            while (p + 10 <= old.size && old[p].toInt() != 0) {
+                val n = ByteBuffer.wrap(old, p + 4, 4).int
+                if (n < 0 || n > old.size - p - 10) return false
+                if (String(old, p, 4, Charsets.ISO_8859_1) != "TIT2") frames.write(old, p, 10 + n)
+                p += 10 + n
+            }
+            val body = frames.toByteArray()
+            val sz = body.size
+            dst.outputStream().buffered(256 * 1024).use { o ->
+                o.write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0,
+                    ((sz shr 21) and 0x7F).toByte(), ((sz shr 14) and 0x7F).toByte(), ((sz shr 7) and 0x7F).toByte(), (sz and 0x7F).toByte()))
+                o.write(body)
+                val buf = ByteArray(256 * 1024)
+                while (true) { val r = raf.read(buf); if (r < 0) break; o.write(buf, 0, r) }
+            }
+        }
+        return true
+    }
+
+    private fun retitleMp4(src: File, dst: File, title: String): Boolean {
+        RandomAccessFile(src, "r").use { raf ->
+            val len = raf.length()
+            val top = readBoxes(raf, 0, len)
+            val moov = top.firstOrNull { it.type == "moov" } ?: return false
+            val mdat = top.firstOrNull { it.type == "mdat" } ?: return false
+            if (top.any { it.type == "moof" || it.type == "sidx" }) return false
+            if (moov.size > 64L * 1024 * 1024 || moov.header != 8) return false
+            val old = ByteArray(moov.size.toInt())
+            raf.seek(moov.start); raf.readFully(old)
+
+            // walk moov > udta > meta > ilst and rebuild only that branch with a new ©nam
+            val nam = String(key("nam"), Charsets.ISO_8859_1)
+            val path = listOf("udta", "meta", "ilst")
+            var found = false
+            fun rebuild(data: ByteArray, from: Int, depth: Int): ByteArray {
+                val out = ByteArrayOutputStream()
+                var p = from
+                while (p + 8 <= data.size) {
+                    val n = ByteBuffer.wrap(data, p, 4).int
+                    if (n < 8 || n > data.size - p) throw IllegalStateException("bad box")
+                    val type = String(data, p + 4, 4, Charsets.ISO_8859_1)
+                    val child = data.copyOfRange(p, p + n)
+                    when {
+                        depth < path.size && type == path[depth] -> {
+                            val skip = if (type == "meta") 12 else 8      // meta carries 4 bytes of version/flags
+                            out.write(box(type, child.copyOfRange(8, skip) + rebuild(child, skip, depth + 1)))
+                        }
+                        depth == path.size && type == nam -> Unit
+                        else -> out.write(child)
+                    }
+                    p += n
+                }
+                if (depth == path.size) {
+                    out.write(item(key("nam"), 1, title.trim().toByteArray(Charsets.UTF_8)))
+                    found = true
+                }
+                return out.toByteArray()
+            }
+            val newMoov = box("moov", rebuild(old, 8, 0))
+            if (!found) return false
+            val delta = newMoov.size.toLong() - old.size
+            if (moov.start < mdat.start && delta != 0L) shiftOffsets(newMoov, delta)
+
+            dst.outputStream().buffered(256 * 1024).use { o ->
+                fun copy(from: Long, to: Long) {
+                    raf.seek(from)
+                    val buf = ByteArray(256 * 1024)
+                    var left = to - from
+                    while (left > 0) {
+                        val r = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                        if (r < 0) break
+                        o.write(buf, 0, r); left -= r
+                    }
+                }
+                copy(0, moov.start)
+                o.write(newMoov)
+                copy(moov.start + moov.size, len)
+            }
+        }
+        return true
+    }
 }

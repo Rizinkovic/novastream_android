@@ -27,6 +27,10 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         session = MediaSession.Builder(this, hub.player()).setSessionActivity(open).build()
+        // The app drives the shared player directly (no MediaController ever connects), so the session has to be
+        // registered by hand. Without this Media3 never shows the media notification nor goes to the foreground,
+        // and Android kills the music shortly after the app is left.
+        addSession(session!!)
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().also { it.setSmallIcon(R.drawable.ic_stat_nova) })
     }
 

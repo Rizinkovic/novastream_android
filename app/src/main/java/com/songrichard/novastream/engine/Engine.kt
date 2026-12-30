@@ -6,6 +6,7 @@ import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +44,9 @@ class Engine(
 
     @Volatile private var starting = false
 
+    /** Set by the app: true while downloads run, so that a routine update never delays or breaks them. */
+    var isBusy: () -> Boolean = { false }
+
     /** Safe to call again (the "Retry" button does): re-initialises if the engine is not ready. */
     @Synchronized
     fun start() {
@@ -62,12 +66,20 @@ class Engine(
                 val version = YoutubeDL.getInstance().version(app) ?: "?"
                 val due = settings.value.autoUpdate &&
                     System.currentTimeMillis() - settings.value.lastUpdateCheck > UPDATE_EVERY_MS
-                // flag before publishing Ready so the first download waits for the (first-run) update
-                if (due) _updating.value = true
+                // only the very first run makes downloads wait: the engine bundled in the APK may be months old
+                val firstRun = settings.value.lastUpdateCheck == 0L
+                if (due && firstRun) _updating.value = true
                 settings.update { it.copy(engineVersion = version) }
                 _state.value = EngineState.Ready(version)
                 starting = false
-                if (due) runUpdate()
+                if (due) {
+                    if (!firstRun) {
+                        delay(8_000)
+                        while (isBusy()) delay(5_000)
+                        _updating.value = true
+                    }
+                    runUpdate()
+                }
             } catch (t: Throwable) {
                 val msg = describe(t)
                 runCatching { File(app.filesDir, "engine_error.txt").writeText(msg) }

@@ -68,7 +68,7 @@ class SettingsRepo(ctx: Context) {
             defaultQuality = Quality.normalize(sp.getString("quality", d.defaultQuality)),
             defaultAudio = sp.getBoolean("audio", d.defaultAudio),
             mp3Kbps = Quality.normalizeKbps(sp.getInt("kbps", d.mp3Kbps)),
-            audioFormat = Quality.normalizeAudioFormat(sp.getString("afmt", d.audioFormat)),
+            audioFormat = Quality.normalizeAudioFormat(sp.getString("afmt2", d.audioFormat)),
             embedMeta = sp.getBoolean("embed", d.embedMeta),
             subEn = sp.getBoolean("sub_en", d.subEn),
             subFr = sp.getBoolean("sub_fr", d.subFr),
@@ -93,7 +93,7 @@ class SettingsRepo(ctx: Context) {
             .putString("quality", s.defaultQuality)
             .putBoolean("audio", s.defaultAudio)
             .putInt("kbps", s.mp3Kbps)
-            .putString("afmt", s.audioFormat)
+            .putString("afmt2", s.audioFormat)
             .putBoolean("embed", s.embedMeta)
             .putBoolean("sub_en", s.subEn)
             .putBoolean("sub_fr", s.subFr)

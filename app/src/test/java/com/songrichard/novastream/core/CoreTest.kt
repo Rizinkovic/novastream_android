@@ -55,11 +55,39 @@ class CoreTest {
 
     @Test fun formatsAndLadder() {
         assertEquals("res:720,vcodec:h264,acodec:aac", Quality.video("720").sort)
+        assertEquals("res:2160,acodec:aac", Quality.video("2160").sort)          // 4K must not be capped to H.264's 1080p
+        assertTrue(Quality.video("720", Platform.TikTok).formats.first().startsWith("b[vcodec~="))
+        assertFalse(Quality.video("720", Platform.TikTok).formats.any { "+" in it })   // never merge TikTok's music track
+        assertEquals("mp3", Quality.normalizeAudioFormat(null))
+        assertEquals(ErrorKind.Unavailable, ErrorClassifier.classify("WARNING: unable to download thumbnail\nERROR: Video unavailable"))
         assertEquals(5, Ladder.build(Platform.YouTube, null).size)
         assertEquals(6, Ladder.build(Platform.YouTube, "/c.txt").size)
         assertEquals(1, Ladder.build(Platform.TikTok, null).size)
         assertEquals(ErrorKind.Bot, ErrorClassifier.classify("Sign in to confirm you're not a bot"))
         assertEquals(ErrorKind.NoSpace, ErrorClassifier.classify("[Errno 28] No space left on device"))
         assertTrue(ErrorKind.entries.all { S.error(it).get(Lang.Fr).isNotBlank() })
+    }
+
+    @Test fun onlyFinishedFilesAreOutputs() {
+        val dir = java.nio.file.Files.createTempDirectory("out").toFile()
+        fun put(name: String) = java.io.File(dir, name).apply { writeText("x") }
+        put("clip.info.json"); put("clip.mp4"); put("clip.webp"); put("clip.en.srt")
+        put("clip.f137.mp4"); put("clip.f140.m4a"); put("other.mp4.part")
+        val found = Outputs.find(dir)
+        assertEquals(listOf("clip.mp4"), found.map { it.media.name })
+        assertEquals("clip.webp", found[0].thumbnail?.name)
+        assertEquals(listOf("clip.en.srt"), found[0].subtitles.map { it.name })
+        put("clip.mp3")                                   // after conversion the MP3 is the result
+        assertEquals("clip.mp3", Outputs.find(dir).single().media.name)
+        dir.deleteRecursively()
+    }
+
+    @Test fun fileNamesFitAnyPhone() {
+        assertEquals("a b c", FileNames.safe("a/b:c"))
+        assertEquals("hidden", FileNames.safe("..hidden"))
+        assertEquals("", FileNames.safe("  ...  "))
+        assertTrue(FileNames.safe("歌".repeat(200)).toByteArray(Charsets.UTF_8).size <= FileNames.MAX_BYTES)
+        val emoji = FileNames.safe("🎵".repeat(100))
+        assertEquals(emoji, String(emoji.toByteArray(Charsets.UTF_8), Charsets.UTF_8))     // no half character
     }
 }

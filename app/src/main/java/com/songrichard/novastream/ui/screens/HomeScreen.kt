@@ -271,7 +271,7 @@ private fun OptionsCard(vm: MainViewModel) {
             Segmented(listOf(S.modeVideo.t(), S.modeAudio.t()), if (vm.audio) 1 else 0, { vm.audio = it == 1 })
             if (vm.audio) {
                 Text(S.audioFormat.t(), color = c.muted, fontSize = 12.sp)
-                ChipRow(listOf("m4a" to S.fmtM4a.t(), "mp3" to S.fmtMp3.t()), vm.audioFmt, { vm.audioFmt = it })
+                ChipRow(listOf("mp3" to S.fmtMp3.t(), "m4a" to S.fmtM4a.t()), vm.audioFmt, { vm.audioFmt = it })
                 if (vm.audioFmt == "mp3") {
                     Text(S.mp3Quality.t(), color = c.muted, fontSize = 12.sp)
                     ChipRow(Quality.MP3_CHOICES.map { it to "$it kbps" }, vm.kbps, { vm.kbps = it })
@@ -328,12 +328,16 @@ private fun ActiveCard(item: DownloadItem, vm: MainViewModel, lang: Lang) {
 @Composable
 private fun DownloadButton(enabled: Boolean, audio: Boolean, onClick: () -> Unit) {
     val c = Nova.c
-    val pulse by rememberInfiniteTransition(label = "cta").animateFloat(
-        1f, 1.025f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "ctaScale",
-    )
+    // the animation only exists while there is something to press: an idle screen redraws nothing
+    val pulse = if (enabled) {
+        val p by rememberInfiniteTransition(label = "cta").animateFloat(
+            1f, 1.025f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "ctaScale",
+        )
+        p
+    } else 1f
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Box(
-            Modifier.fillMaxWidth().height(58.dp).scale(if (enabled) pulse else 1f).clip(RoundedCornerShape(50))
+            Modifier.fillMaxWidth().height(58.dp).scale(pulse).clip(RoundedCornerShape(50))
                 .background(
                     if (enabled) Brush.horizontalGradient(listOf(c.accentDark, c.accent, c.accentHover))
                     else Brush.horizontalGradient(listOf(c.cardHi, c.cardHi)),

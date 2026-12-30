@@ -48,11 +48,11 @@ object S {
     val modeVideo = T("Video", "Vidéo")
     val modeAudio = T("Audio", "Audio")
     val audioFormat = T("Audio format", "Format audio")
-    val fmtM4a = T("M4A · fast", "M4A · rapide")
-    val fmtMp3 = T("MP3 · converted", "MP3 · converti")
+    val fmtM4a = T("M4A · no conversion", "M4A · sans conversion")
+    val fmtMp3 = T("MP3 · universal", "MP3 · universel")
     val audioFormatHint = T(
-        "M4A keeps the original AAC sound: no conversion, ready in seconds, plays on every phone. MP3 converts the file (slower).",
-        "M4A garde le son AAC d'origine : aucune conversion, prêt en quelques secondes, lu par tous les téléphones. MP3 convertit le fichier (plus lent).",
+        "MP3 works with every music player and car stereo. M4A keeps the original AAC sound without converting: a little faster.",
+        "Le MP3 fonctionne avec tous les lecteurs et autoradios. Le M4A garde le son AAC d'origine sans conversion : un peu plus rapide.",
     )
     val miniClose = T("Stop playback", "Arrêter la lecture")
     val resolution = T("Resolution", "Résolution")
@@ -87,7 +87,15 @@ object S {
 
     // ── downloads ───────────────────────────────────────────────────────────
     val tabAll = T("All", "Tous")
-    val tabComplete = T("Complete", "Terminés")
+    val tabVideos = T("Videos", "Vidéos")
+    val tabMusic = T("Music", "Musique")
+    val actionRename = T("Rename", "Renommer")
+    val renameFailed = T("This file could not be renamed.", "Impossible de renommer ce fichier.")
+    val save = T("Save", "Enregistrer")
+    val actionDeleteOne = T("Delete file", "Supprimer le fichier")
+    val playAll = T("Play all", "Tout lire")
+    val shuffle = T("Shuffle", "Aléatoire")
+    val noSoundAtSource = T("no sound at source", "source sans son")
     val tabFailed = T("Failed", "Échoués")
     val emptyDownloads = T("Nothing here yet. Your downloads will appear here.", "Rien ici pour le moment. Vos téléchargements apparaîtront ici.")
     val today = T("Today", "Aujourd'hui")
@@ -231,8 +239,8 @@ object S {
     val consentSignedBy = T("Responsibility form accepted on %s", "Formulaire de responsabilité accepté le %s")
     val consentReread = T("Read the form again", "Relire le formulaire")
     val storageLocation = T(
-        "Saved to Movies/NovaStream (video) and Music/NovaStream (MP3).",
-        "Enregistré dans Movies/NovaStream (vidéo) et Music/NovaStream (MP3).",
+        "Saved to Movies/NovaStream (video) and Music/NovaStream (audio).",
+        "Enregistré dans Movies/NovaStream (vidéo) et Music/NovaStream (audio).",
     )
 
     // ── consent / responsibility form ───────────────────────────────────────
